@@ -1,0 +1,294 @@
+# Architecture
+
+Resume Reviewer is a single-process Node.js app. It takes a job description and a set of PDF resumes. It turns the job description into a rubric, analyzes each resume with Azure OpenAI, scores and ranks the candidates, and shows the results in a browser UI.
+
+This document covers how the system is built and how data moves through it. For the scoring rules (criteria values, presentation dimensions, weights), see [METHODOLOGY.md](METHODOLOGY.md).
+
+---
+
+## 1. Overview
+
+```
+┌──────────────────────────── Browser (public/) ────────────────────────────┐
+│  index.html      run.html            candidate.html       compare.html     │
+│  new run +       ranking, rubric     candidate detail,    side-by-side     │
+│  run list        editor, progress    PDF link             comparison       │
+└───────┬───────────────┬───────────────────────────────────────────────────┘
+        │ fetch (JSON)  │ EventSource (SSE)
+┌───────▼───────────────▼────────────── server.js ──────────────────────────┐
+│  node:http server: small regex router for /api/*, static files otherwise  │
+└───────┬───────────────────────────────────────────────────────────────────┘
+        │
+┌───────▼──────────── src/pipeline.js (orchestration) ──────────────────────┐
+│  startRun / rescoreRun → runPipeline → processFile ×N (pool) → finalize   │
+│  in-memory progress map + EventEmitter per active run                     │
+└──┬──────────────┬───────────────────┬───────────────────┬─────────────────┘
+   │              │                   │                   │
+┌──▼─────────┐ ┌──▼───────────────┐ ┌─▼──────────────┐ ┌──▼────────────────┐
+│ src/pdf.js │ │ src/llm-tasks.js │ │ src/score.js   │ │ src/store.js      │
+│ pdfjs text,│ │ prompts for the  │ │ deterministic  │ │ JSON files: runs/,│
+│ segments,  │ │ 5 LLM tasks      │ │ scoring and    │ │ cache/, uploads/; │
+│ layout     │ │      │           │ │ ranking        │ │ content-hash cache│
+└────────────┘ │ ┌────▼─────────┐ │ └────────────────┘ └───────────────────┘
+               │ │ src/azure.js │ │
+               │ │ client+retry │─┼──► Azure OpenAI (chat completions,
+               │ └──────────────┘ │     json_schema strict output)
+               │ src/schemas.js   │
+               └──────────────────┘
+```
+
+**Key design choices**
+
+- **No framework and no database.** The app uses `node:http`, plain ES modules in the browser, and JSON files on disk. The only dependencies are `openai` and `pdfjs-dist`.
+- **The LLM judges and the code computes.** The model returns structured judgements (`met`/`partial`/`not_met`, 0–10 dimension scores). All numeric scores and the ranking are calculated in `score.js`, so they are reproducible.
+- **Content-addressed caching.** Every expensive step is cached by a hash of its inputs. Repeat runs and rubric edits only redo the work whose inputs changed.
+- **Privacy by segmentation.** Only the resume and cover letter pages go to the LLM. The questionnaire pages, which contain protected attributes, are never sent.
+
+---
+
+## 2. Components
+
+| File | Responsibility |
+|---|---|
+| `server.js` | HTTP server, REST API, SSE progress stream, CSV export, PDF and static file serving |
+| `src/pipeline.js` | Run lifecycle, concurrency pool, per-file processing, rerank, progress events |
+| `src/pdf.js` | PDF text extraction (pdfjs), attachment segmentation, layout signal measurement |
+| `src/llm-tasks.js` | System prompts and inputs for: rubric, profile, evaluation, presentation, rerank |
+| `src/schemas.js` | Strict JSON schemas for each LLM output |
+| `src/azure.js` | Azure OpenAI client, `completeJSON` with retry/backoff and temperature fallback |
+| `src/score.js` | `computeScore` (fit + presentation blend, dealbreakers), `rankCandidates` |
+| `src/store.js` | Atomic JSON read/write, run storage, `cached()` helper, `sha()` |
+| `public/` | Static UI: `index`, `run`, `candidate`, `compare` pages plus `js/common.js` helpers |
+
+---
+
+## 3. Data model and storage
+
+Everything is stored under the project root:
+
+```
+runs/<runId>/
+  meta.json       id, name, title, jobPrompt, folder, model, status ('running' | 'done' | 'stopped' | 'error'), interrupted, total, error, timestamps
+  rubric.json     { title, summary, must_have[], nice_to_have[], dealbreakers[] }
+  results.json    { candidates: Candidate[], partial: boolean }
+cache/
+  text-v2/<hash>.json        pdfToText output (text, coverLetter, segmentation, layout)
+  profile/<hash>.json        extracted profile
+  eval/<hash>.json           rubric evaluation
+  presentation/<hash>.json   presentation assessment
+uploads/<uploadId>/*.pdf     files uploaded through the UI
+```
+
+`runId` is `YYYYMMDDHHmmss-xxxx`. All writes go through `writeJSON`, which writes a temp file and then renames it. Readers therefore never see a half-written file.
+
+**Candidate** (one entry in `results.json`):
+
+```
+id                 sha of the PDF bytes (stable across runs)
+file, path         original file name and absolute path
+status             'done' | 'error'   (+ error message, attempts)
+rubricKey          sha of the rubric used to score it (resume skips done files with a matching key)
+pages, resumePages, coverLetterPages, segmentation, coverLetterIsResume, layout
+profile            from extractProfile
+evaluation         from evaluateCandidate (incl. `brief`: one-line "8y backend; Go/K8s; …" note, exported to CSV)
+presentation       from assessPresentation
+score, fitScore, presentationScore, mustMet/Total, niceMet/Total,
+disqualified, triggeredDealbreakers                    from computeScore
+llmRank, rerankRationale                               from rerankTop (shortlist only)
+rank                                                   from rankCandidates
+```
+
+### Cache keys
+
+| Cache | Key | Invalidated by |
+|---|---|---|
+| `text-v{TEXT_VERSION}` | sha(PDF bytes) | new PDF, or bumping `TEXT_VERSION` |
+| `profile` | sha(resumeText, model) | resume text or model change |
+| `eval` | sha(resumeText, coverLetter, sha(rubric), `EVAL_VERSION`, model) | rubric edit, prompt/schema version bump, model change |
+| `presentation` | sha(resumeText, coverLetter, `PRESENTATION_VERSION`, model) | prompt version bump, model change |
+
+---
+
+## 4. Flows
+
+### 4.1 Starting a run
+
+```
+Browser (index.js)                    server.js                  pipeline.js
+──────────────────                    ─────────                  ───────────
+[upload mode]
+POST /api/uploads ──────────────────► mkdir uploads/<uuid>
+                  ◄────────────────── { uploadId }
+PUT /api/uploads/<uuid>/<file> ×N ──► write PDF (≤20 MB, .pdf only)
+
+POST /api/runs {jobPrompt, name,
+  uploadId | folder} ───────────────► resolve dir ─────────────► startRun()
+                                                                   check Azure config
+                                                                   listPdfs(dir)
+                                                                   save meta (status=running)
+                                                                   register emitter+progress
+                                                                   runPipeline() (not awaited)
+                  ◄────────────────── 201 meta ◄─────────────────
+redirect → /run?id=<runId>
+```
+
+In folder mode, the browser sends a server-side path (default `./resumes`). The server reads that folder directly.
+
+### 4.2 Pipeline (`runPipeline`)
+
+```
+1. Rubric      buildRubric(jobPrompt) ──LLM──► rubric.json; meta.title = rubric.title
+               emit stage=analyze
+
+2. Analyze     pool(files, CONCURRENCY=8, processFile)
+               after each file: emit progress; save partial results.json (at most every 2 s)
+
+3. Rerank      finalize(): top RERANK_TOP (15) non-disqualified by score
+               ──LLM──► rerankTop → llmRank + rationale
+               rankCandidates → results.json (partial=false)
+
+4. Done        meta.status = done; emit stage=done
+               (on any thrown error: meta.status = error; emit stage=error)
+```
+
+The `active` map entry for a run is removed 60 s after it finishes.
+
+Start, resume and re-score all go through one runner (`launch` → `execute`). It receives the file list, an optional rubric (built if missing) and the `prior` candidates from an earlier pass. Prior candidates that are `done` with the current rubric hash, or `error` with `attempts ≥ 2`, are kept as they are. Every other file is processed again.
+
+### 4.2a Stop and resume
+
+```
+POST /api/runs/:id/stop    → controller.abort()
+   • pool stops taking new files
+   • in-flight LLM calls are cancelled (AbortSignal reaches completeJSON via AsyncLocalStorage;
+     retry sleeps are cancelled too). Half-done files are dropped, never cached.
+   • results.json saved (partial=true); meta.status = stopped; emit stage=stopped
+
+POST /api/runs/:id/resume  → resumeRun()
+   • reuse rubric.json (or build it if the stop happened during the rubric stage)
+   • files = prior candidate paths ∪ PDFs currently in meta.folder
+   • skip done files; retry failed ones; a file that has failed 2 times is skipped
+     ("skipped after 2 attempts")
+   • continue as a normal run → finalize (rerank) → done
+```
+
+On startup, `markInterruptedRuns()` changes any run still marked `running` to `stopped` with `interrupted: true`, so a run cut off by a crash or restart can be resumed.
+
+### 4.3 Per-resume processing (`processFile`)
+
+```
+read PDF ─► sha(bytes)
+   │
+   ▼
+pdfToText  [cache: text]
+   │  • pdfjs: text items per page, plus an image operator count
+   │  • label in top 50pt of the page → section (resume / cover_letter / structured / questionnaire)
+   │  • unlabeled pages inherit the previous section
+   │  • fallbacks: resume_in_cover_letter, fallback (whole PDF), coverLetterIsResume
+   │  • layoutSignals(resume pages): fonts, bullets, density, columns, dates, …
+   ▼
+text < 200 chars? ──yes──► status=error ("not included in export" / "scanned or empty")
+   │ no
+   ▼
+extractProfile(resume text)            [cache: profile]      ──LLM
+   │
+   ├──────────────────────────────┬────────────────────────────── (parallel)
+   ▼                              ▼
+evaluateCandidate                 assessPresentation
+ rubric + profile +                resume text + layout +
+ resume + cover letter             years + cover letter
+ [cache: eval]          ──LLM      [cache: presentation]  ──LLM
+   │                              │
+   └──────────────┬───────────────┘
+                  ▼
+           computeScore (no LLM) ─► candidate { status: done, … }
+```
+
+Resume text is cut to 30,000 characters and cover letter text to 8,000 before it is sent to the model. If one file throws, it becomes an `error` candidate and the rest of the run continues.
+
+### 4.4 Scoring and ranking (`score.js`)
+
+- `fitScore` is the weighted share of must-have and nice-to-have criteria met. Nice-to-have weights count at half value. `partial` counts as 0.5.
+- `presentationScore` is the weighted average of six 0–10 dimensions.
+- `score = (1 − PRESENTATION_WEIGHT) × fitScore + PRESENTATION_WEIGHT × presentationScore × 10`
+- A triggered dealbreaker sets `disqualified`.
+- `rankCandidates` sorts by: not disqualified first, then `llmRank` (shortlist), then `score`, then `mustMet`. Error candidates go last with `rank = null`.
+
+### 4.5 Live progress (SSE)
+
+```
+run.js                                 server.js                     pipeline.js
+GET /api/runs/:id ────────────────────► meta + rubric + results + progress
+if meta.status == running:
+  EventSource /api/runs/:id/events ───► write current progress
+                                        subscribe(emitter) ◄───────── emit({stage, done, failed, total, message})
+                  ◄── data: {...} ───── forward each event; ": ping" every 15 s
+  every ≥4 s: re-GET /api/runs/:id      (table fills in from partial results.json)
+  on done/error: close, final reload
+```
+
+If the run is not active in memory, the stream sends `{stage: 'idle'}` and closes.
+
+### 4.6 Editing the rubric (re-score)
+
+```
+run.js: PUT /api/runs/:id/rubric (edited rubric)
+  → rescoreRun(): refuse if still running (409)
+  → save rubric.json, status=running, new emitter
+  → for each candidate path: processFile(file, newRubric)
+        text, profile, presentation → cache hits
+        eval → cache miss (rubric hash changed) → LLM
+  → finalize() (rerank again) → status=done
+```
+
+Only the evaluation and rerank calls go back to the model.
+
+### 4.7 Viewing results
+
+| Endpoint | Used by | Purpose |
+|---|---|---|
+| `GET /api/config` | index | default folder, whether Azure is configured, model |
+| `GET /api/runs` | index | run list with analyzed count, top 3, live progress |
+| `GET /api/runs/:id` | run, candidate, compare | meta, rubric, results, progress |
+| `DELETE /api/runs/:id` | index | delete a run (409 if in progress) |
+| `POST /api/runs/:id/stop` | run | stop a running run (409 if not running) |
+| `POST /api/runs/:id/resume` | run | resume a stopped, interrupted or failed run |
+| `GET /api/runs/:id/pdf/:cid` | candidate | stream the original PDF inline |
+| `GET /api/runs/:id/export.csv` | run | ranking export |
+
+The candidate and compare pages are client-side views of the same `GET /api/runs/:id` payload. The candidate page supports ←/→ navigation in rank order. The compare page shows the candidates selected on the run page (`?ids=a,b,c`).
+
+---
+
+## 5. LLM integration (`azure.js`)
+
+`completeJSON({ system, user, schemaName, schema })` makes one chat completion call with `response_format: json_schema` and `strict: true`. The response is parsed as JSON.
+
+- **Retries:** up to 6 attempts on network errors, 429 and 5xx responses. It uses the `retry-after` header when present, otherwise exponential backoff capped at 30 s with jitter. Other 4xx errors and JSON parse errors fail right away. The SDK's own retries are turned off (`maxRetries: 0`).
+- **Temperature fallback:** if the model rejects the `temperature` parameter (some reasoning models do), the call is retried without it.
+- **Calls per run:** 1 (rubric) + 3 per resume (profile, eval, presentation) + 1 (rerank), minus any cache hits.
+
+---
+
+## 6. Configuration
+
+| Variable | Default | Effect |
+|---|---|---|
+| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` | (required) | Model access. The deployment name is also part of the cache keys. |
+| `AZURE_OPENAI_API_VERSION` | `2024-10-21` | API version |
+| `PORT` | `3000` | HTTP port |
+| `CONCURRENCY` | `8` | Resumes processed in parallel |
+| `RERANK_TOP` | `15` | Shortlist size for LLM reranking |
+| `PRESENTATION_WEIGHT` | `0.15` | Share of the final score that comes from presentation |
+
+`.env` is loaded by `npm start` (`node --env-file-if-exists=.env`).
+
+---
+
+## 7. Known limitations
+
+- **Progress lives in memory only.** If the server restarts during a run, the run is marked `stopped` (interrupted) on the next startup. It does not resume by itself; the user has to click Resume.
+- **Single process.** Concurrency is limited by `CONCURRENCY` and the Azure rate limits. There is no job queue.
+- **No authentication.** Folder mode lets the client point the server at any local path. The tool is meant to run locally.
+- **Uploads are never cleaned up.** Files in `uploads/` and entries in `cache/` stay until they are deleted by hand.
+- **PDF heuristics.** Segmentation depends on the export's page labels. Scanned or image-only PDFs produce no text and are reported as errors.

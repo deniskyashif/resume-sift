@@ -1,0 +1,202 @@
+import { api, $, qs, esc, header, scoreRing, scoreBar, recBadge, candName, allCriteria, STATUS_ICON, REVIEW_LABEL } from './common.js';
+
+const runId = qs('run');
+const cid = qs('c');
+const { meta, rubric, results, reviews = {} } = await api(`/api/runs/${runId}`);
+const ranked = results.candidates.filter((x) => x.status === 'done');
+const idx = ranked.findIndex((x) => x.id === cid);
+const c = results.candidates.find((x) => x.id === cid);
+
+header([{ label: meta.name || meta.title || 'Analysis', href: `/run?id=${runId}` }, { label: c ? candName(c) : 'Candidate' }]);
+
+if (!c || c.status !== 'done') {
+  $('#content').innerHTML = `<div class="panel error">${c ? esc(c.error) : 'Candidate not found'}</div>`;
+} else {
+  document.title = `${candName(c)} – Resume Reviewer`;
+  const p = c.profile;
+  const e = c.evaluation;
+  const crit = allCriteria(rubric);
+  const evalById = new Map(e.criteria.map((x) => [x.id, x]));
+  const prev = ranked[idx - 1];
+  const next = ranked[idx + 1];
+  const navLink = (x, label) => (x ? `<a class="btn" href="/candidate?run=${runId}&c=${x.id}">${label}</a>` : `<button disabled>${label}</button>`);
+
+  const critBlock = (type, title) => {
+    const items = crit.filter((x) => x.type === type);
+    if (!items.length) return '';
+    return `<h3 style="margin-top:12px">${title}</h3>${items
+      .map((r) => {
+        const ev = evalById.get(r.id) || { status: 'not_met', evidence: '', comment: 'Not evaluated' };
+        return `<div class="crit"><div class="icon">${STATUS_ICON[ev.status]}</div><div>
+          <div><b>${esc(r.description)}</b> <span class="weight">· weight ${r.weight}</span>${ev.source === 'cover_letter' ? ' <span class="tag">from cover letter</span>' : ev.source === 'both' ? ' <span class="tag">resume + cover letter</span>' : ''}</div>
+          <div class="small">${esc(ev.comment)}</div>
+          ${ev.evidence ? `<blockquote>“${esc(ev.evidence)}”</blockquote>` : ''}</div></div>`;
+      })
+      .join('')}`;
+  };
+
+  const dealbreakers = rubric.dealbreakers.length
+    ? `<h3 style="margin-top:16px">Dealbreakers</h3>${rubric.dealbreakers
+        .map((d) => {
+          const ev = e.dealbreakers.find((x) => x.id === d.id);
+          return `<div class="crit"><div class="icon">${ev?.triggered ? '⛔' : '✔️'}</div><div><b>${esc(d.description)}</b>
+            ${ev?.evidence ? `<blockquote>“${esc(ev.evidence)}”</blockquote>` : ''}</div></div>`;
+        })
+        .join('')}`
+    : '';
+
+  const contact = [p.email && `✉ ${esc(p.email)}`, p.phone && `☎ ${esc(p.phone)}`, p.location && `📍 ${esc(p.location)}`].filter(Boolean).join(' &nbsp; ');
+
+  const pr = c.presentation;
+  const DIM_LABEL = { conciseness: 'Conciseness', structure: 'Structure', readability: 'Readability', impact: 'Impact', consistency: 'Consistency', ats: 'ATS-friendliness' };
+  const LENGTH_LABEL = { too_short: 'Too short', appropriate: 'Appropriate length', slightly_long: 'Slightly long', too_long: 'Too long' };
+  const SEV_ICON = { high: '🔴', medium: '🟠', low: '🟡' };
+  const L = c.layout;
+  const presentationPanel = pr
+    ? `<section class="panel">
+        <h2>📄 Presentation <span class="muted" style="font-weight:normal">· ${c.presentationScore}/10</span></h2>
+        <p>${esc(pr.summary)}</p>
+        <div class="grid cols-2" style="gap:6px 24px">${Object.entries(DIM_LABEL)
+          .map(([k, label]) => `<div title="${esc(pr[k]?.comment)}"><div class="small"><b>${label}</b> <span class="muted">${esc(pr[k]?.comment)}</span></div>${scoreBar((pr[k]?.score ?? 0) * 10)}</div>`)
+          .join('')}</div>
+        <p class="small" style="margin-top:12px"><b>${LENGTH_LABEL[pr.length_verdict] || ''}</b> — ${esc(pr.length_comment)}</p>
+        ${L ? `<div class="small muted">${L.pages} page(s) · ${L.words} words · ${L.bullets} bullets (avg ${L.avg_bullet_words} words, ${L.bullets_over_two_lines} over two lines) · ${L.dense_paragraphs} dense paragraph(s)${L.multi_column_pages ? ` · multi-column` : ''}${L.date_styles.length > 1 ? ` · mixed date formats (${esc(L.date_styles.join(', '))})` : ''}</div>` : ''}
+        ${pr.issues.length ? `<h3 style="margin-top:12px">Issues</h3>${pr.issues
+          .map((i) => `<div class="crit"><div class="icon">${SEV_ICON[i.severity]}</div><div><b>${esc(i.issue)}</b> <span class="weight">· ${esc(DIM_LABEL[i.dimension] || i.dimension)}</span>${i.example ? `<blockquote>“${esc(i.example)}”</blockquote>` : ''}</div></div>`)
+          .join('')}` : ''}
+        ${pr.positives.length ? `<h3 style="margin-top:12px">Done well</h3><ul class="bullets small">${pr.positives.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${pr.cover_letter_note ? `<p class="small" style="margin-top:12px"><b>Cover letter:</b> ${esc(pr.cover_letter_note)}</p>` : ''}
+      </section>`
+    : '';
+  const SEGMENTATION_NOTE = {
+    resume_in_cover_letter: 'No "Resume/CV" attachment found — the document uploaded as the cover letter was evaluated as the resume.',
+    fallback: 'No labelled attachments found — the whole PDF was evaluated as the resume.',
+  };
+  const pageList = (ps) => (ps?.length ? `${ps.length > 1 ? 'pages' : 'page'} ${ps[0]}${ps.length > 1 ? `–${ps.at(-1)}` : ''}` : '—');
+  const review = { ...(reviews[c.id] || {}) };
+  const docNote = `Resume: ${pageList(c.resumePages)} · Cover letter: ${c.coverLetterIsResume ? 'same as resume (ignored)' : pageList(c.coverLetterPages)}`;
+
+  $('#content').innerHTML = `
+  <div class="row" style="margin-bottom:16px">
+    ${navLink(prev, '← Previous')} ${navLink(next, 'Next →')}
+    <span class="muted">Rank ${c.rank} of ${ranked.length}</span>
+    <span class="spacer"></span>
+    <a class="btn" href="/api/runs/${runId}/pdf/${c.id}" target="_blank">Open PDF ↗</a>
+  </div>
+  <div class="split">
+    <div>
+      <section class="panel">
+        <div class="row" style="align-items:flex-start;gap:20px">
+          ${scoreRing(c.score)}
+          <div style="flex:1;min-width:240px">
+            <h1 style="margin-bottom:4px">${esc(candName(c))} ${recBadge(c)}</h1>
+            <div><b>${esc(p.headline)}</b></div>
+            <div class="muted">${esc([p.current_role, p.current_company].filter(Boolean).join(' @ '))}${p.total_years_experience ? ` · ${p.total_years_experience} years experience` : ''}</div>
+            <div class="small muted" style="margin-top:4px">${contact}</div>
+            ${p.links.length ? `<div class="small" style="margin-top:4px">${p.links.map((l) => `<a href="${esc(/^https?:/.test(l) ? l : 'https://' + l)}" target="_blank">${esc(l)}</a>`).join(' · ')}</div>` : ''}
+          </div>
+        </div>
+        <p style="margin-top:16px;font-size:15px">${esc(e.fit_summary)}</p>
+        ${e.brief ? `<p class="small muted" style="margin-top:-6px"><b>Brief:</b> ${esc(e.brief)}</p>` : ''}
+        <div class="row small muted">
+          ${c.presentationScore != null ? `<span>Score = job fit <b>${c.fitScore}</b> blended with presentation <b>${c.presentationScore}/10</b></span>` : ''}
+          <span>Must-haves: <b>${c.mustMet}/${c.mustTotal}</b> met${c.mustPartial ? `, ${c.mustPartial} partial` : ''}</span>
+          <span>Nice-to-haves: <b>${c.niceMet}/${c.niceTotal}</b></span>
+          ${c.rerankRationale ? `<span>★ ${esc(c.rerankRationale)}</span>` : ''}
+        </div>
+        ${SEGMENTATION_NOTE[c.segmentation] ? `<div class="small" style="margin-top:8px;color:var(--amber)">⚠️ ${SEGMENTATION_NOTE[c.segmentation]}</div>` : ''}
+      </section>
+
+      <section class="panel review-panel">
+        <h2>📝 Your review</h2>
+        <div class="decisions">${Object.entries(REVIEW_LABEL)
+          .map(([k, label]) => `<button type="button" data-decision="${k}" class="${review.decision === k ? 'active' : ''}">${label}</button>`)
+          .join('')}</div>
+        <textarea id="review-notes" maxlength="5000" placeholder="Brief notes about this candidate…">${esc(review.notes || '')}</textarea>
+        <div class="small muted" id="review-status">${review.updatedAt ? `Saved ${new Date(review.updatedAt).toLocaleString()}` : 'Keys: Y / M / N to mark'}</div>
+      </section>
+
+      <div class="grid cols-2">
+        <section class="panel strengths"><h2>💪 Strengths</h2><ul class="bullets">${e.strengths.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>
+        <section class="panel weaknesses"><h2>⚠️ Weaknesses / gaps</h2><ul class="bullets">${e.weaknesses.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>
+      </div>
+
+      <section class="panel">
+        <h2>Requirements breakdown</h2>
+        ${critBlock('must_have', 'Must have')}
+        ${critBlock('nice_to_have', 'Nice to have')}
+        ${dealbreakers}
+      </section>
+
+      ${presentationPanel}
+
+      <section class="panel">
+        <h2>🎤 Suggested interview questions</h2>
+        <ol>${e.interview_questions.map((q) => `<li style="margin:6px 0">${esc(q)}</li>`).join('')}</ol>
+      </section>
+
+      <section class="panel">
+        <h2>Experience</h2>
+        ${p.summary ? `<p class="muted">${esc(p.summary)}</p>` : ''}
+        <div class="timeline">${p.experience
+          .map(
+            (x) => `<div class="item"><b>${esc(x.title)}</b> · ${esc(x.company)}
+              <div class="small muted">${esc(x.start)}${x.end ? ' – ' + esc(x.end) : ''}</div>
+              <ul class="bullets small">${x.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul></div>`,
+          )
+          .join('') || '<div class="muted">No experience listed</div>'}</div>
+      </section>
+
+      <div class="grid cols-2">
+        <section class="panel"><h2>Education</h2>${p.education.map((ed) => `<div style="margin-bottom:8px"><b>${esc(ed.degree)}</b><div class="small muted">${esc(ed.institution)}${ed.year ? ' · ' + esc(ed.year) : ''}</div></div>`).join('') || '<div class="muted">—</div>'}
+          ${p.certifications.length ? `<h3 style="margin-top:12px">Certifications</h3><ul class="bullets small">${p.certifications.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</section>
+        <section class="panel"><h2>Skills</h2>${p.skills.map((s) => `<span class="tag">${esc(s)}</span>`).join('')}
+          ${p.languages.length ? `<h3 style="margin-top:12px">Languages</h3>${p.languages.map((s) => `<span class="tag">${esc(s)}</span>`).join('')}` : ''}</section>
+      </div>
+      <div class="small muted">Source file: ${esc(c.file)} · ${docNote}</div>
+    </div>
+    <div class="pdf"><iframe src="/api/runs/${runId}/pdf/${c.id}#page=${c.resumePages?.[0] || 1}&view=FitH" title="Resume PDF"></iframe></div>
+  </div>`;
+
+  const statusEl = $('#review-status');
+  const notesEl = $('#review-notes');
+  let saveTimer;
+  const saveReview = async () => {
+    clearTimeout(saveTimer);
+    statusEl.textContent = 'Saving…';
+    try {
+      const { review: saved } = await api(`/api/runs/${runId}/reviews/${c.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ decision: review.decision || null, notes: notesEl.value }),
+      });
+      statusEl.textContent = saved ? `Saved ${new Date(saved.updatedAt).toLocaleString()}` : 'Cleared';
+    } catch (err) {
+      statusEl.textContent = `Save failed: ${err.message}`;
+    }
+  };
+  const setDecision = (d) => {
+    review.decision = review.decision === d ? null : d;
+    document.querySelectorAll('.review-panel [data-decision]').forEach((b) => b.classList.toggle('active', b.dataset.decision === review.decision));
+    saveReview();
+  };
+  document.querySelectorAll('.review-panel [data-decision]').forEach((b) => b.addEventListener('click', () => setDecision(b.dataset.decision)));
+  notesEl.addEventListener('input', () => {
+    statusEl.textContent = 'Unsaved…';
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveReview, 600);
+  });
+  notesEl.addEventListener('blur', () => statusEl.textContent === 'Unsaved…' && saveReview());
+  window.addEventListener('beforeunload', () => {
+    if (statusEl.textContent === 'Unsaved…') {
+      fetch(`/api/runs/${runId}/reviews/${c.id}`, { method: 'PUT', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision: review.decision || null, notes: notesEl.value }) });
+    }
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.target.matches('input, textarea')) return;
+    const key = { y: 'yes', m: 'maybe', n: 'no' }[ev.key.toLowerCase()];
+    if (key && !ev.metaKey && !ev.ctrlKey && !ev.altKey) return setDecision(key);
+    if (ev.key === 'ArrowLeft' && prev) location.href = `/candidate?run=${runId}&c=${prev.id}`;
+    if (ev.key === 'ArrowRight' && next) location.href = `/candidate?run=${runId}&c=${next.id}`;
+  });
+}

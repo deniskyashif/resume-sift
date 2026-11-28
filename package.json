@@ -1,0 +1,16 @@
+{
+  "name": "resume-reviewer",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node --env-file-if-exists=.env server.js"
+  },
+  "keywords": [],
+  "type": "module",
+  "dependencies": {
+    "openai": "^7.65.0",
+    "pdfjs-dist": "^6.5.438"
+  }
+}

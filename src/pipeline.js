@@ -1,0 +1,303 @@
+import { EventEmitter } from 'node:events';
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pdfToText } from './pdf.js';
+import { buildRubric, extractProfile, evaluateCandidate, assessPresentation, rerankTop } from './llm-tasks.js';
+import { computeScore, capRecommendation, rankCandidates, PRESENTATION_WEIGHT } from './score.js';
+import { modelName, isConfigured, llmContext } from './azure.js';
+import { sha, cached, saveMeta, saveRubric, saveResults, getMeta, getRubric, getResults, listRuns } from './store.js';
+
+const CONCURRENCY = Number(process.env.CONCURRENCY || 8);
+const RERANK_TOP = Number(process.env.RERANK_TOP || 15);
+// A file that has failed this many times is skipped on resume.
+const MAX_ATTEMPTS = 2;
+// Bump to invalidate cached extraction / evaluation / presentation results when their logic changes.
+const TEXT_VERSION = 2;
+const EVAL_VERSION = 3;
+const PRESENTATION_VERSION = 1;
+
+const active = new Map(); // runId -> { emitter, progress, controller }
+const FINISHED = ['done', 'error', 'stopped'];
+
+export function getProgress(id) {
+  return active.get(id)?.progress ?? null;
+}
+export function subscribe(id, fn) {
+  const a = active.get(id);
+  if (!a) return null;
+  a.emitter.on('progress', fn);
+  return () => a.emitter.off('progress', fn);
+}
+export const isActive = (id) => active.has(id) && !FINISHED.includes(active.get(id).progress.stage);
+
+async function pool(items, limit, signal, fn) {
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (i < items.length && !signal.aborted) {
+      const idx = i++;
+      await fn(items[idx], idx);
+    }
+  });
+  await Promise.all(workers);
+}
+
+function newRunId() {
+  const d = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  return `${d}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export async function listPdfs(folder) {
+  const entries = await readdir(folder, { withFileTypes: true });
+  return entries
+    .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.pdf'))
+    .map((e) => path.join(folder, e.name))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+function emit(id, patch) {
+  const a = active.get(id);
+  if (!a) return;
+  Object.assign(a.progress, patch);
+  a.emitter.emit('progress', { ...a.progress });
+}
+
+async function processFile(file, rubric, rubricKey, guidelines) {
+  const buf = await readFile(file);
+  const fileHash = sha(buf);
+  const fileName = path.basename(file);
+  const base = { id: fileHash, file: fileName, path: file };
+  const doc = await cached(`text-v${TEXT_VERSION}`, fileHash, () => pdfToText(file));
+  const { text, coverLetter, pages, resumePages, coverLetterPages, segmentation, coverLetterIsResume, layout } = doc;
+  const docInfo = { pages, resumePages, coverLetterPages, segmentation, coverLetterIsResume, layout };
+  if (text.length < 200) {
+    const error = /could not be included/i.test(text)
+      ? 'Resume attachment was not included in the application export'
+      : 'Could not extract resume text (scanned or empty PDF?)';
+    return { ...base, ...docInfo, status: 'error', error };
+  }
+  const model = modelName();
+  const textHash = sha(text);
+  const profile = await cached('profile', sha(`${textHash}|${model}`), () => extractProfile(text));
+  const [rawEvaluation, presentation] = await Promise.all([
+    cached('eval', sha(`${textHash}|${sha(coverLetter)}|${rubricKey}|${sha(guidelines || '')}|${EVAL_VERSION}|${model}`), () =>
+      evaluateCandidate({ rubric, profile, resumeText: text, coverLetterText: coverLetter, guidelines }),
+    ),
+    cached('presentation', sha(`${textHash}|${sha(coverLetter)}|${PRESENTATION_VERSION}|${model}`), () =>
+      assessPresentation({ resumeText: text, layout, years: profile.total_years_experience, coverLetterText: coverLetter }),
+    ),
+  ]);
+  const evaluation = { ...rawEvaluation, llm_recommendation: rawEvaluation.recommendation, recommendation: capRecommendation(rubric, rawEvaluation) };
+  return { ...base, ...docInfo, status: 'done', rubricKey, profile, evaluation, presentation, ...computeScore(rubric, evaluation, presentation) };
+}
+
+// Registers the run as active and executes it in the background.
+function launch(id, meta, opts) {
+  const controller = new AbortController();
+  const emitter = new EventEmitter();
+  emitter.setMaxListeners(100);
+  const progress = { stage: opts.rubric ? 'analyze' : 'rubric', done: 0, failed: 0, total: opts.files.length, message: opts.message };
+  active.set(id, { emitter, progress, controller });
+  llmContext
+    .run({ signal: controller.signal }, () => execute(id, meta, opts, controller.signal))
+    .catch(async (err) => {
+      if (controller.signal.aborted) return markStopped(id, meta);
+      console.error(`[run ${id}]`, err);
+      meta.status = 'error';
+      meta.error = String(err?.message || err);
+      await saveMeta(id, meta);
+      emit(id, { stage: 'error', message: meta.error });
+    })
+    .finally(() => {
+      const entry = active.get(id);
+      setTimeout(() => active.get(id) === entry && active.delete(id), 60_000);
+    });
+}
+
+async function markStopped(id, meta) {
+  meta.status = 'stopped';
+  meta.stoppedAt = new Date().toISOString();
+  await saveMeta(id, meta);
+  emit(id, { stage: 'stopped', message: 'Stopped' });
+}
+
+// Shared by start, resume and re-score. `prior` holds candidates from an earlier (partial) pass:
+// done ones scored with the current rubric are kept, errors past MAX_ATTEMPTS are kept as skipped,
+// everything else is (re)processed. Cache hits make reprocessing cheap.
+async function execute(id, meta, { files, rubric, prior = [] }, signal) {
+  if (!rubric) {
+    rubric = await buildRubric(meta.jobPrompt);
+    await saveRubric(id, rubric);
+    meta.title = rubric.title;
+    await saveMeta(id, meta);
+  }
+  const rubricKey = sha(JSON.stringify(rubric));
+  const priorByPath = new Map(prior.map((c) => [c.path, c]));
+  const candidates = [];
+  const todo = [];
+  for (const file of files) {
+    const p = priorByPath.get(file);
+    const keep = p && ((p.status === 'done' && p.rubricKey === rubricKey) || (p.status === 'error' && (p.attempts || 0) >= MAX_ATTEMPTS));
+    if (keep) candidates.push(p);
+    else todo.push(file);
+  }
+  let failed = candidates.filter((c) => c.status !== 'done').length;
+  emit(id, { stage: 'analyze', done: candidates.length, failed, total: files.length, message: todo.length ? 'Analyzing resumes…' : 'Nothing left to analyze' });
+
+  let lastSave = 0;
+  const persist = async (force) => {
+    if (!force && Date.now() - lastSave < 2000) return;
+    lastSave = Date.now();
+    // Keep untouched prior candidates in the partial file so a stop never loses earlier results.
+    const seen = new Set(candidates.map((c) => c.path));
+    const rest = prior.filter((c) => !seen.has(c.path) && files.includes(c.path));
+    await saveResults(id, { candidates: rankCandidates([...candidates, ...rest]), partial: true });
+  };
+
+  await pool(todo, CONCURRENCY, signal, async (file) => {
+    let c;
+    try {
+      c = await processFile(file, rubric, rubricKey, meta.jobPrompt);
+    } catch (err) {
+      if (signal.aborted) return; // half-done file: drop it, it will be picked up on resume
+      c = { id: sha(file), file: path.basename(file), path: file, status: 'error', error: String(err?.message || err) };
+    }
+    if (c.status !== 'done') {
+      c.attempts = (priorByPath.get(file)?.attempts || 0) + 1;
+      failed++;
+    }
+    candidates.push(c);
+    emit(id, { done: candidates.length, failed, message: `Analyzed ${c.file}` });
+    await persist(false);
+  });
+
+  if (signal.aborted) {
+    await persist(true);
+    return markStopped(id, meta);
+  }
+
+  await finalize(id, rubric, candidates, signal);
+  if (signal.aborted) return markStopped(id, meta);
+  meta.status = 'done';
+  meta.error = null;
+  meta.finishedAt = new Date().toISOString();
+  await saveMeta(id, meta);
+  emit(id, { stage: 'done', message: 'Analysis complete' });
+}
+
+async function finalize(id, rubric, candidates, signal) {
+  emit(id, { stage: 'rerank', message: 'Comparing top candidates…' });
+  for (const c of candidates) {
+    delete c.llmRank;
+    delete c.rerankRationale;
+  }
+  const shortlist = candidates
+    .filter((c) => c.status === 'done' && !c.disqualified)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, RERANK_TOP);
+  if (shortlist.length > 1) {
+    try {
+      const { ranking } = await rerankTop({ rubric, candidates: shortlist });
+      const byId = new Map(shortlist.map((c) => [c.id, c]));
+      let pos = 1;
+      for (const r of ranking) {
+        const c = byId.get(r.id);
+        if (c && c.llmRank === undefined) {
+          c.llmRank = pos++;
+          c.rerankRationale = r.rationale;
+        }
+      }
+      for (const c of shortlist) if (c.llmRank === undefined) c.llmRank = pos++;
+    } catch (err) {
+      if (signal.aborted) {
+        for (const c of shortlist) delete c.llmRank;
+        await saveResults(id, { candidates: rankCandidates(candidates), partial: true });
+        return;
+      }
+      console.error(`[run ${id}] rerank failed`, err);
+    }
+  }
+  await saveResults(id, { candidates: rankCandidates(candidates), partial: false });
+}
+
+export async function startRun({ jobPrompt, folder, name }) {
+  if (!isConfigured()) throw new Error('Azure OpenAI is not configured (see .env.example)');
+  const files = await listPdfs(folder);
+  if (!files.length) throw new Error(`No PDF files found in ${folder}`);
+  const id = newRunId();
+  const meta = {
+    id,
+    name: name || '',
+    title: '',
+    jobPrompt,
+    folder,
+    model: modelName(),
+    presentationWeight: PRESENTATION_WEIGHT,
+    createdAt: new Date().toISOString(),
+    status: 'running',
+    total: files.length,
+    error: null,
+  };
+  await saveMeta(id, meta);
+  launch(id, meta, { files, message: 'Building evaluation rubric…' });
+  return meta;
+}
+
+export async function stopRun(id) {
+  const a = active.get(id);
+  if (!a || FINISHED.includes(a.progress.stage)) throw new Error('Run is not in progress');
+  a.controller.abort();
+  emit(id, { message: 'Stopping…' });
+  return { ok: true };
+}
+
+export async function resumeRun(id) {
+  if (isActive(id)) throw new Error('Run is already in progress');
+  if (!isConfigured()) throw new Error('Azure OpenAI is not configured (see .env.example)');
+  const meta = await getMeta(id);
+  if (!meta) throw new Error('Run not found');
+  if (meta.status === 'done') throw new Error('Run is already complete');
+  const [rubric, results] = await Promise.all([getRubric(id), getResults(id)]);
+  const prior = results.candidates;
+  let files = prior.map((c) => c.path).filter(Boolean);
+  try {
+    files = [...new Set([...files, ...(await listPdfs(meta.folder))])];
+  } catch {
+    // Folder is gone; resume what we know about.
+  }
+  if (!files.length) throw new Error('No files to process');
+  meta.status = 'running';
+  meta.error = null;
+  meta.total = files.length;
+  delete meta.interrupted;
+  await saveMeta(id, meta);
+  launch(id, meta, { files, rubric, prior, message: 'Resuming…' });
+  return meta;
+}
+
+// Re-score an existing run after the rubric is edited. Profiles are reused from cache.
+export async function rescoreRun(id, rubric) {
+  if (isActive(id)) throw new Error('Run is still in progress');
+  const meta = await getMeta(id);
+  const old = await getResults(id);
+  const files = old.candidates.map((c) => c.path).filter(Boolean);
+  await saveRubric(id, rubric);
+  meta.status = 'running';
+  meta.error = null;
+  meta.title = rubric.title;
+  meta.presentationWeight = PRESENTATION_WEIGHT;
+  await saveMeta(id, meta);
+  launch(id, meta, { files, rubric, prior: old.candidates, message: 'Re-scoring with updated rubric…' });
+  return meta;
+}
+
+// Runs left as "running" by a previous server process can no longer progress: mark them resumable.
+export async function markInterruptedRuns() {
+  for (const meta of await listRuns()) {
+    if (meta.status !== 'running' || isActive(meta.id)) continue;
+    meta.status = 'stopped';
+    meta.interrupted = true;
+    await saveMeta(meta.id, meta);
+  }
+}
+
+export { getRubric };
