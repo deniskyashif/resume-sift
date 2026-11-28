@@ -53,7 +53,12 @@ Rules:
 - strengths / weaknesses: 3-6 specific bullet points each, relative to THIS role's requirements.
 - fit_summary: 2-3 sentences.
 - brief: a one-line, spreadsheet-cell note of the key facts, as terse fragments separated by "; " (NOT full sentences), about 15-25 words. Cover: seniority/years, core stack or domain, notable employer or achievement, the biggest gap vs this role, and location if relevant. Example: "8y backend; Go/K8s/Postgres; ex-Stripe payments; led team of 5; no AWS; Sofia".
-- interview_questions: 3-5 targeted questions probing gaps or verifying claims.
+- interview_questions: 4-6 questions that are both relevant to THIS role and anchored in specific claims from the resume/cover letter, so the interviewer can verify the candidate actually has the experience or understanding they claim. Guidelines:
+  - Prioritise claims that matter most for the role's must-haves (skills, technologies, achievements, metrics, leadership, domain expertise).
+  - Reference the claim concretely (e.g. "You mention migrating X to Kubernetes at Acme; ...") and ask for depth only real experience would give: design decisions and trade-offs, how it worked under the hood, what went wrong and how they fixed it, their personal contribution vs the team's, how a stated metric was measured.
+  - Favour probing, open-ended "walk me through / why / what would you do if" questions over yes/no or trivia; where useful, extend into a role-relevant scenario that tests the claimed knowledge.
+  - Include at most one question on a significant gap vs the role's requirements; the rest should verify claims.
+  - Be especially sceptical of vague buzzword-style claims ("expert in", "deep understanding of") and claims backed only by the cover letter.
 - hiring_guidelines (if provided) are the hiring manager's own instructions and job description. Follow them; they override generic leniency.
 - Relevant experience: count only years in roles whose actual function is the target role (judge by title AND duties). Do not count internships, assistantships, academic/research or student roles, or roles in adjacent functions (e.g. data analysis, economics, research, finance, operations support) just because they touched a product, a dashboard or Agile practices. Delivering a website/dashboard as an analyst is not product ownership. When the relevant years are below the bar, the experience criterion is "not_met", not "partial".
 - recommendation (be critical; only a small share of applicants should be "yes" or better):

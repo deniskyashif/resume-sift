@@ -35,14 +35,21 @@ if (!c || c.status !== 'done') {
       .join('')}`;
   };
 
-  const dealbreakers = rubric.dealbreakers.length
-    ? `<h3 style="margin-top:16px">Dealbreakers</h3>${rubric.dealbreakers
-        .map((d) => {
-          const ev = e.dealbreakers.find((x) => x.id === d.id);
-          return `<div class="crit"><div class="icon">${ev?.triggered ? '⛔' : '✔️'}</div><div><b>${esc(d.description)}</b>
-            ${ev?.evidence ? `<blockquote>“${esc(ev.evidence)}”</blockquote>` : ''}</div></div>`;
-        })
-        .join('')}`
+  const dbItems = rubric.dealbreakers.map((d) => ({ d, ev: e.dealbreakers.find((x) => x.id === d.id) }));
+  const dbTriggered = dbItems.filter((x) => x.ev?.triggered).length;
+  const dealbreakers = dbItems.length
+    ? `<section class="panel dealbreakers ${dbTriggered ? 'triggered' : 'clear'}">
+        <h2>${dbTriggered ? `⛔ ${dbTriggered} dealbreaker${dbTriggered > 1 ? 's' : ''} triggered` : '✅ No dealbreakers triggered'}</h2>
+        ${dbItems
+          .map(({ d, ev }) => `<div class="db-item">
+            <span class="db-status ${ev?.triggered ? 'triggered' : 'clear'}">${ev?.triggered ? 'Triggered' : 'Clear'}</span>
+            <div>
+              <div class="small muted">${esc(d.description)}</div>
+              ${ev?.evidence ? `<div class="db-assessment">${esc(ev.evidence)}</div>` : ''}
+            </div>
+          </div>`)
+          .join('')}
+      </section>`
     : '';
 
   const contact = [p.email && `✉ ${esc(p.email)}`, p.phone && `☎ ${esc(p.phone)}`, p.location && `📍 ${esc(p.location)}`].filter(Boolean).join(' &nbsp; ');
@@ -107,6 +114,8 @@ if (!c || c.status !== 'done') {
         ${SEGMENTATION_NOTE[c.segmentation] ? `<div class="small" style="margin-top:8px;color:var(--amber)">⚠️ ${SEGMENTATION_NOTE[c.segmentation]}</div>` : ''}
       </section>
 
+      ${dealbreakers}
+
       <section class="panel review-panel">
         <h2>📝 Your review</h2>
         <div class="decisions">${Object.entries(REVIEW_LABEL)
@@ -125,7 +134,6 @@ if (!c || c.status !== 'done') {
         <h2>Requirements breakdown</h2>
         ${critBlock('must_have', 'Must have')}
         ${critBlock('nice_to_have', 'Nice to have')}
-        ${dealbreakers}
       </section>
 
       ${presentationPanel}

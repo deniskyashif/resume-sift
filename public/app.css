@@ -107,6 +107,13 @@ ul.bullets li { margin: 4px 0; }
 
 .crit { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
 .crit:last-child { border-bottom: none; }
+.dealbreakers.clear { border-left: 4px solid var(--green); }
+.dealbreakers.triggered { border-left: 4px solid var(--red); background: var(--red-soft); }
+.db-item { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--border); }
+.db-status { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.db-status.clear { background: var(--green-soft); color: var(--green); }
+.db-status.triggered { background: var(--red); color: #fff; }
+.db-assessment { margin-top: 4px; }
 .crit .icon { font-size: 18px; line-height: 1.2; }
 .crit blockquote { margin: 6px 0 0; padding: 6px 10px; background: #f8f9fc; border-left: 3px solid var(--border); color: #374151; font-style: italic; }
 .weight { color: var(--muted); font-size: 12px; }
