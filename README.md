@@ -2,13 +2,22 @@
 
 Analyzes a folder of PDF resumes against position requirements using Azure OpenAI, ranks candidates, and explains strengths/weaknesses per requirement in a web UI.
 
+**[⬇ Download for macOS, Windows or Linux](https://github.com/deniskyashif/resume-reviewer/releases)**, with no installation required.
+
 ## Download and run
 
 1. Download the zip for your platform from the [latest release](https://github.com/deniskyashif/resume-reviewer/releases/latest) and unzip it anywhere (a USB stick works too).
-2. Run the executable once. It creates a `.env` file next to itself. Open it, fill in `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`, then run it again.
+2. Open the `.env` file next to the executable and fill in `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`. Files starting with a dot are hidden by default on macOS and Linux, so open it from a terminal in the unzipped folder:
+   - macOS: `open -e .env` (or press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd> in Finder to show hidden files)
+   - Windows: `notepad .env`
+   - Linux: `nano .env`
+
+   If the file is missing, run the app once and it will create one.
 3. The app opens in your browser (default `http://localhost:3000`, or the next free port). Close the terminal window to stop it.
 
 Everything is stored next to the executable: `.env`, `runs/` (results), `cache/` (LLM outputs), `uploads/`, and `resumes/` (default resume folder). To move or back up the app, copy the whole folder.
+
+**Updating:** the release zip includes a blank `.env`, so don't unzip a new version over your existing folder: that would overwrite your settings. Instead, replace only the executable, or unzip into a new folder and copy over your `.env`, `runs/`, `cache/` and `resumes/`.
 
 The builds are not code-signed, so the first launch needs one extra step:
 

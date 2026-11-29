@@ -45,7 +45,8 @@ try {
     });
     if (proc.exitCode !== 0) throw new Error(`Build failed for ${target}`);
   }
-  await copyFile(path.join(ROOT, '.env.example'), path.join(DIST, '.env.example'));
+  // Ship a ready-to-fill .env next to the executables.
+  await copyFile(path.join(ROOT, '.env.example'), path.join(DIST, '.env'));
 } finally {
   await rm(ASSETS, { force: true });
 }
