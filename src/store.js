@@ -1,8 +1,9 @@
 import { mkdir, readFile, writeFile, readdir, rename } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { DATA_DIR } from './env.js';
 
-export const ROOT = path.resolve(import.meta.dirname, '..');
+export const ROOT = DATA_DIR;
 export const RUNS_DIR = path.join(ROOT, 'runs');
 export const CACHE_DIR = path.join(ROOT, 'cache');
 export const UPLOADS_DIR = path.join(ROOT, 'uploads');

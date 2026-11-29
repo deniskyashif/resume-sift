@@ -1,5 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.mjs';
+
+// Load the worker statically so it gets bundled into the compiled executable.
+globalThis.pdfjsWorker = pdfWorker;
 
 // Application exports label the first page of each attachment with a header
 // line at the very top of the page (e.g. "Resume/CV: cv.pdf", "Cover Letter").

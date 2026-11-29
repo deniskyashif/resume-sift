@@ -2,12 +2,46 @@
 
 Analyzes a folder of PDF resumes against position requirements using Azure OpenAI, ranks candidates, and explains strengths/weaknesses per requirement in a web UI.
 
-## Setup
+## Download and run
+
+1. Download the zip for your platform from the [latest release](https://github.com/deniskyashif/resume-reviewer/releases/latest) and unzip it anywhere (a USB stick works too).
+2. Run the executable once. It creates a `.env` file next to itself. Open it, fill in `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`, then run it again.
+3. The app opens in your browser (default `http://localhost:3000`, or the next free port). Close the terminal window to stop it.
+
+Everything is stored next to the executable: `.env`, `runs/` (results), `cache/` (LLM outputs), `uploads/`, and `resumes/` (default resume folder). To move or back up the app, copy the whole folder.
+
+The builds are not code-signed, so the first launch needs one extra step:
+
+- **macOS:** in Terminal, inside the unzipped folder, run
+  `xattr -d com.apple.quarantine ./resume-reviewer-macos-*`, then `./resume-reviewer-macos-arm64` (Apple Silicon) or `./resume-reviewer-macos-x64` (Intel).
+  Alternatively try to open it once, then allow it under System Settings → Privacy & Security → "Open Anyway".
+- **Windows:** if SmartScreen shows "Windows protected your PC", click **More info → Run anyway**.
+- **Linux:** `chmod +x resume-reviewer-linux-x64 && ./resume-reviewer-linux-x64`.
+
+**Privacy:** resumes and cover letters are sent only to the Azure OpenAI resource you configure. The server listens on `127.0.0.1` only. Questionnaire pages (which may contain protected attributes) are never sent to the LLM.
+
+## Run from source
 
 ```bash
 npm install
 cp .env.example .env   # fill in endpoint, API key, deployment
 npm start              # http://localhost:3000
+```
+
+## Build executables
+
+Requires [Bun](https://bun.sh).
+
+```bash
+bun install
+bun run build                        # all platforms into dist/
+bun scripts/build.js bun-darwin-arm64  # a single target
+```
+
+Pushing a tag like `v1.0.0` runs `.github/workflows/release.yml`, which builds all platforms and attaches the zips to a GitHub Release:
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
 ```
 
 ## How it works

@@ -1,4 +1,6 @@
+import { IS_COMPILED } from './src/env.js';
 import http from 'node:http';
+import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { stat, mkdir, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,6 +9,8 @@ import { ROOT, UPLOADS_DIR, listRuns, getMeta, getRubric, getResults, getReviews
 import { startRun, rescoreRun, stopRun, resumeRun, markInterruptedRuns, isActive, getProgress, subscribe } from './src/pipeline.js';
 
 const PORT = Number(process.env.PORT || 3000);
+// Compiled builds serve the UI from files embedded at build time (see scripts/build.js).
+const EMBEDDED = IS_COMPILED ? (await import('./src/assets.gen.js')).default : null;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DEFAULT_FOLDER = path.join(ROOT, 'resumes');
 
@@ -235,6 +239,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
     let p = url.pathname === '/' ? '/index.html' : url.pathname;
     if (!path.extname(p)) p += '.html';
+    if (EMBEDDED) {
+      const body = EMBEDDED[path.posix.normalize(p)];
+      if (body === undefined) return send(res, 404, 'Not found');
+      return send(res, 200, body, { 'content-type': MIME[path.extname(p).toLowerCase()] || 'application/octet-stream' });
+    }
     const file = path.normalize(path.join(PUBLIC_DIR, p));
     if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, 'Forbidden');
     return serveFile(res, file);
@@ -244,9 +253,48 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-await markInterruptedRuns();
+function openBrowser(url) {
+  if (process.env.NO_BROWSER) return;
+  const [cmd, args] =
+    process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+  try {
+    spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+  } catch {
+    // opening the browser is best-effort
+  }
+}
 
-server.listen(PORT, () => {
-  console.log(`Resume Reviewer running at http://localhost:${PORT}`);
-  if (!process.env.AZURE_OPENAI_API_KEY) console.warn('Warning: AZURE_OPENAI_API_KEY is not set (see .env.example)');
-});
+function listen(port, attemptsLeft = 20) {
+  const onError = (err) => {
+    server.off('listening', onListening);
+    if (err.code === 'EADDRINUSE' && attemptsLeft > 0) return listen(port + 1, attemptsLeft - 1);
+    fatal(err);
+  };
+  const onListening = () => {
+    server.off('error', onError);
+    const url = `http://localhost:${server.address().port}`;
+    console.log(`Resume Reviewer running at ${url}`);
+    console.log(`Data folder: ${ROOT}`);
+    if (!process.env.AZURE_OPENAI_API_KEY) console.warn(`Warning: AZURE_OPENAI_API_KEY is not set. Edit ${path.join(ROOT, '.env')} and restart.`);
+    if (IS_COMPILED) openBrowser(url);
+  };
+  server.once('error', onError);
+  server.once('listening', onListening);
+  server.listen(port, '127.0.0.1');
+}
+
+// Keep the console window open so users who double-clicked the executable can read the error.
+function fatal(err) {
+  console.error(`\nFatal error: ${err?.message || err}`);
+  if (IS_COMPILED && process.stdin.isTTY) {
+    console.error('Press Enter to exit.');
+    process.stdin.once('data', () => process.exit(1));
+  } else process.exit(1);
+}
+
+try {
+  await markInterruptedRuns();
+  listen(PORT);
+} catch (err) {
+  fatal(err);
+}

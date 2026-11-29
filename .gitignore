@@ -24,3 +24,8 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Build output
+dist/
+release/
+src/assets.gen.js
