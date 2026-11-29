@@ -266,7 +266,7 @@ async function finalize(id, rubric, candidates, top, signal) {
 }
 
 /**
- * Asks the model to order the top `top` qualified candidates and stores the order as llmRank.
+ * Asks the model to order the top `top` qualified candidates not recommended "no" and stores the order as llmRank.
  * On failure the candidates are left without llmRank and the error is rethrown.
  * @param {Rubric} rubric
  * @param {Candidate[]} candidates
@@ -277,7 +277,7 @@ export async function rerankShortlist(rubric, candidates, top = currentRerankTop
     delete c.llmRank;
     delete c.rerankRationale;
   }
-  const shortlist = /** @type {DoneCandidate[]} */ (candidates.filter((c) => c.status === 'done' && !c.disqualified))
+  const shortlist = /** @type {DoneCandidate[]} */ (candidates.filter((c) => c.status === 'done' && !c.disqualified && c.evaluation.recommendation !== 'no'))
     .sort((a, b) => b.score - a.score)
     .slice(0, top);
   if (shortlist.length < 2) return;

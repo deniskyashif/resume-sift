@@ -291,7 +291,7 @@ function CandidateTable({ data, rows, sort, onSort, selected, onSelect, cur }) {
       </tbody>
     </table>
     <div class="small muted" style="margin-top:8px">
-      ${rows.length} candidate(s) shown · Score = ${Math.round((1 - w) * 100)}% job fit + ${Math.round(w * 100)}% presentation · ★ = order refined by side-by-side comparison of the top ${data.meta.rerankTop ?? 15} qualified candidates
+      ${rows.length} candidate(s) shown · Score = ${Math.round((1 - w) * 100)}% job fit + ${Math.round(w * 100)}% presentation · ★ = order refined by side-by-side comparison of the top ${data.meta.rerankTop ?? 15} qualified candidates not rated No
     </div>
   `;
 }
