@@ -7,6 +7,8 @@ Each candidate is assessed on two independent axes:
 
 The two are combined into a single score used for ranking. Job fit dominates, and presentation separates candidates of similar fit.
 
+For components, storage, configuration and API details, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ---
 
 ## 1. Document segmentation
@@ -137,11 +139,13 @@ The UI and the CSV export show `score`, `fitScore` and `presentationScore` separ
 | Step | Cache key | Re-run when |
 |---|---|---|
 | Text + segmentation + layout | PDF hash + extractor version | PDF changes or extractor logic changes |
-| Profile | resume text + model | resume text changes |
-| Evaluation | resume + cover letter + rubric + model | rubric is edited |
-| Presentation | resume + cover letter + prompt version + model | never re-run by rubric edits |
+| Profile | resume text + model | resume text or model changes |
+| Evaluation | resume + cover letter + rubric + hiring guidelines + prompt/schema version + model | any of those inputs changes |
+| Presentation | resume + cover letter + prompt version + model | any of those inputs changes; rubric edits do not invalidate it |
 
-Editing the rubric only re-runs the evaluation step. Changing `PRESENTATION_WEIGHT` only changes the arithmetic and takes effect on the next run or re-score, without new model calls.
+Editing the rubric reuses the text, profile and presentation caches, re-runs evaluation for the changed rubric, and reranks the shortlist. Reranking is not cached and makes a model call when the shortlist has at least two candidates.
+
+Changing `PRESENTATION_WEIGHT` changes only the scoring arithmetic, not the model inputs. It takes effect for candidates processed in a new run or after a rubric change; existing stored scores are not automatically recalculated, and submitting an unchanged rubric keeps already-completed candidates.
 
 ## 6. Limitations
 

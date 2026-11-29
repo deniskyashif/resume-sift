@@ -1,6 +1,6 @@
 # Architecture
 
-Resume Reviewer is a single-process Node.js app. It takes a job description and a set of PDF resumes. It turns the job description into a rubric, analyzes each resume with Azure OpenAI, scores and ranks the candidates, and shows the results in a browser UI.
+Resume Reviewer is a single-process app, run from source with Node.js or distributed as a compiled Bun executable. It takes a job description and a set of PDF resumes. It turns the job description into a rubric, analyzes each resume with Azure OpenAI, scores and ranks the candidates, and shows the results in a browser UI.
 
 This document covers how the system is built and how data moves through it. For the scoring rules (criteria values, presentation dimensions, weights), see [METHODOLOGY.md](METHODOLOGY.md).
 
@@ -20,7 +20,7 @@ This document covers how the system is built and how data moves through it. For 
 └───────┬───────────────────────────────────────────────────────────────────┘
         │
 ┌───────▼──────────── src/pipeline.js (orchestration) ──────────────────────┐
-│  startRun / rescoreRun → runPipeline → processFile ×N (pool) → finalize   │
+│  startRun / resumeRun / rescoreRun → launch → execute → processFile ×N    │
 │  in-memory progress map + EventEmitter per active run                     │
 └──┬──────────────┬───────────────────┬───────────────────┬─────────────────┘
    │              │                   │                   │
@@ -58,19 +58,22 @@ This document covers how the system is built and how data moves through it. For 
 | `src/azure.js` | Azure OpenAI client, `completeJSON` with retry/backoff and temperature fallback |
 | `src/score.js` | `computeScore` (fit + presentation blend, dealbreakers), `rankCandidates` |
 | `src/store.js` | Atomic JSON read/write, run storage, `cached()` helper, `sha()` |
+| `src/env.js` | Data directory resolution, `.env` creation/loading, compiled-build detection |
+| `scripts/build.js` | Embed UI assets and compile portable executables with Bun |
 | `public/` | Static UI: `index`, `run`, `candidate`, `compare` pages plus `js/common.js` helpers |
 
 ---
 
 ## 3. Data model and storage
 
-Everything is stored under the project root:
+Data is stored under the project root when running from source, or next to the executable in compiled builds. Set the `DATA_DIR` environment variable before starting the app to override this location.
 
 ```
 runs/<runId>/
   meta.json       id, name, title, jobPrompt, folder, model, status ('running' | 'done' | 'stopped' | 'error'), interrupted, total, error, timestamps
   rubric.json     { title, summary, must_have[], nice_to_have[], dealbreakers[] }
   results.json    { candidates: Candidate[], partial: boolean }
+  reviews.json    { [candidateId]: { decision: 'yes' | 'no' | 'maybe' | null, notes, updatedAt } }
 cache/
   text-v2/<hash>.json        pdfToText output (text, coverLetter, segmentation, layout)
   profile/<hash>.json        extracted profile
@@ -104,7 +107,7 @@ rank                                                   from rankCandidates
 |---|---|---|
 | `text-v{TEXT_VERSION}` | sha(PDF bytes) | new PDF, or bumping `TEXT_VERSION` |
 | `profile` | sha(resumeText, model) | resume text or model change |
-| `eval` | sha(resumeText, coverLetter, sha(rubric), `EVAL_VERSION`, model) | rubric edit, prompt/schema version bump, model change |
+| `eval` | sha(resumeText, coverLetter, sha(rubric), hiring guidelines, `EVAL_VERSION`, model) | resume/cover-letter change, rubric/guidelines edit, prompt/schema version bump, model change |
 | `presentation` | sha(resumeText, coverLetter, `PRESENTATION_VERSION`, model) | prompt version bump, model change |
 
 ---
@@ -127,14 +130,14 @@ POST /api/runs {jobPrompt, name,
                                                                    listPdfs(dir)
                                                                    save meta (status=running)
                                                                    register emitter+progress
-                                                                   runPipeline() (not awaited)
+                                                                   launch() → execute() (not awaited)
                   ◄────────────────── 201 meta ◄─────────────────
 redirect → /run?id=<runId>
 ```
 
 In folder mode, the browser sends a server-side path (default `./resumes`). The server reads that folder directly.
 
-### 4.2 Pipeline (`runPipeline`)
+### 4.2 Pipeline (`launch` → `execute`)
 
 ```
 1. Rubric      buildRubric(jobPrompt) ──LLM──► rubric.json; meta.title = rubric.title
@@ -161,7 +164,8 @@ Start, resume and re-score all go through one runner (`launch` → `execute`). I
 POST /api/runs/:id/stop    → controller.abort()
    • pool stops taking new files
    • in-flight LLM calls are cancelled (AbortSignal reaches completeJSON via AsyncLocalStorage;
-     retry sleeps are cancelled too). Half-done files are dropped, never cached.
+     retry sleeps are cancelled too). Half-done candidates are dropped; completed
+     steps may already be cached and can be reused on resume.
    • results.json saved (partial=true); meta.status = stopped; emit stage=stopped
 
 POST /api/runs/:id/resume  → resumeRun()
@@ -218,7 +222,7 @@ Resume text is cut to 30,000 characters and cover letter text to 8,000 before it
 
 ```
 run.js                                 server.js                     pipeline.js
-GET /api/runs/:id ────────────────────► meta + rubric + results + progress
+GET /api/runs/:id ────────────────────► meta + rubric + results + reviews + progress
 if meta.status == running:
   EventSource /api/runs/:id/events ───► write current progress
                                         subscribe(emitter) ◄───────── emit({stage, done, failed, total, message})
@@ -249,7 +253,8 @@ Only the evaluation and rerank calls go back to the model.
 |---|---|---|
 | `GET /api/config` | index | default folder, whether Azure is configured, model |
 | `GET /api/runs` | index | run list with analyzed count, top 3, live progress |
-| `GET /api/runs/:id` | run, candidate, compare | meta, rubric, results, progress |
+| `GET /api/runs/:id` | run, candidate, compare | meta, rubric, results, reviews, progress |
+| `PUT /api/runs/:id/reviews/:cid` | candidate | save a manual decision and notes |
 | `DELETE /api/runs/:id` | index | delete a run (409 if in progress) |
 | `POST /api/runs/:id/stop` | run | stop a running run (409 if not running) |
 | `POST /api/runs/:id/resume` | run | resume a stopped, interrupted or failed run |
@@ -257,6 +262,8 @@ Only the evaluation and rerank calls go back to the model.
 | `GET /api/runs/:id/export.csv` | run | ranking export |
 
 The candidate and compare pages are client-side views of the same `GET /api/runs/:id` payload. The candidate page supports ←/→ navigation in rank order. The compare page shows the candidates selected on the run page (`?ids=a,b,c`).
+
+Manual reviews are stored separately from model evaluations in `reviews.json`, so re-scoring does not overwrite them. The candidate page auto-saves decisions and notes (up to 5,000 characters), with Y/M/N shortcuts for decisions. The run table can filter and sort by review decision and search review notes. CSV exports include `review_decision` and `review_notes`. Reviews do not affect the computed score or ranking and are not sent to the model.
 
 ---
 
@@ -276,12 +283,14 @@ The candidate and compare pages are client-side views of the same `GET /api/runs
 |---|---|---|
 | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` | (required) | Model access. The deployment name is also part of the cache keys. |
 | `AZURE_OPENAI_API_VERSION` | `2024-10-21` | API version |
-| `PORT` | `3000` | HTTP port |
+| `PORT` | `3000` | Initial HTTP port; tries up to 20 higher ports if occupied |
+| `DATA_DIR` | Project root / executable directory | Data and `.env` location; set before startup, not inside `.env` |
+| `NO_BROWSER` | (unset) | Any non-empty value disables automatic browser opening in compiled builds |
 | `CONCURRENCY` | `8` | Resumes processed in parallel |
 | `RERANK_TOP` | `15` | Shortlist size for LLM reranking |
 | `PRESENTATION_WEIGHT` | `0.15` | Share of the final score that comes from presentation |
 
-`.env` is loaded by `npm start` (`node --env-file-if-exists=.env`).
+`src/env.js` loads `.env` from the data directory, creating it from `.env.example` or a built-in template if missing. Existing environment variables take precedence. `npm start` also loads `.env` from the current working directory via Node's `--env-file-if-exists` flag.
 
 ---
 

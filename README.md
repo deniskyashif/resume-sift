@@ -55,14 +55,23 @@ git tag v1.0.0 && git push origin v1.0.0
 
 ## How it works
 
-See [METHODOLOGY.md](METHODOLOGY.md) for full details.
+See the [evaluation methodology](doc/METHODOLOGY.md) for full details.
 
 1. **Segment**: each PDF is split into its attachments by the label at the top of each page (`Resume/CV:`, `Cover Letter`, `Structured Resume`, questionnaire). Only the resume and cover letter are used; the questionnaire (which contains protected attributes) is never sent to the LLM.
 2. **Rubric**: the requirements prompt is turned into weighted must-have / nice-to-have criteria and dealbreakers (editable in the UI).
 3. **Extract**: resume text → structured profile (LLM), plus layout signals measured from the PDF (pages, bullets, density, fonts, date formats…).
 4. **Evaluate fit**: each criterion is judged `met` / `partial` / `not_met` with quoted evidence from the resume or cover letter, plus strengths, weaknesses, fit summary, recommendation and interview questions.
 5. **Assess presentation**: the resume is scored 0-10 on conciseness, structure, readability, impact, consistency and ATS-friendliness, with an experience-aware length expectation and concrete issues.
-6. **Score**: computed in code: `score = (1 − PRESENTATION_WEIGHT) × fit + PRESENTATION_WEIGHT × presentation` (default 15% presentation). Triggered dealbreakers disqualify.
+6. **Score**: computed in code: `score = (1 − PRESENTATION_WEIGHT) × fitScore + PRESENTATION_WEIGHT × presentationScore × 10` (fit is 0–100, presentation is 0–10; default 15% presentation). Triggered dealbreakers disqualify.
 7. **Rerank**: the top `RERANK_TOP` candidates are compared side by side by the LLM to refine their order (marked ★).
 
-Results are stored in `runs/<id>/`. LLM outputs are cached in `cache/` by content, rubric and model, so re-scoring after a rubric edit only re-runs the evaluation step.
+Results are stored in `runs/<id>/`. LLM outputs are cached in `cache/` by content, rubric and model, so re-scoring after a rubric edit reuses text, profile and presentation results, re-runs evaluation, and reranks the shortlist.
+
+You can also record your own Yes/Maybe/No decisions and notes on each candidate, filter the ranking by those decisions, and include them in the CSV export. Manual reviews stay separate from AI assessments and survive re-scoring.
+
+## Documentation
+
+- [Evaluation methodology](doc/METHODOLOGY.md): segmentation, evidence rules, scoring, ranking and caching.
+- [Architecture](doc/ARCHITECTURE.md): components, data storage, run lifecycle, API and configuration.
+
+Detailed guides live in `doc/`; this README remains the entry point for setup and usage.
