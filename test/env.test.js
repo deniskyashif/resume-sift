@@ -14,6 +14,10 @@ before(async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'resumesift-test-'));
   await writeFile(path.join(dir, '.env'), '');
   process.env.DATA_DIR = dir;
+  // Variables inherited from the shell (e.g. loaded from .env by Bun) would lock settings.
+  for (const key of Object.keys(process.env)) {
+    if (/^(AZURE_OPENAI_|CONCURRENCY$|RERANK_TOP$|PRESENTATION_WEIGHT$)/.test(key)) delete process.env[key];
+  }
   env = await import('../src/env.js');
   settings = await import('../src/settings.js');
 });
