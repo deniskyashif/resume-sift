@@ -33,21 +33,29 @@ const mimeOf = (file) => MIME[path.extname(file).toLowerCase()] || 'application/
  */
 export async function fileResponse(file, headers = {}) {
   const s = await stat(file).catch(() => null);
-  if (!s?.isFile()) return new Response('Not found', { status: 404 });
+  if (!s?.isFile()) {
+    return new Response('Not found', { status: 404 });
+  }
   const body = /** @type {ReadableStream} */ (Readable.toWeb(createReadStream(file)));
-  return new Response(body, { headers: { 'content-type': mimeOf(file), 'content-length': String(s.size), ...headers } });
+  return new Response(body, {
+    headers: { 'content-type': mimeOf(file), 'content-length': String(s.size), ...headers },
+  });
 }
 
 // Pages are served without the .html extension: / -> index.html, /run -> run.html.
 export const staticFiles = new Hono().get('*', async (c) => {
   let p = c.req.path === '/' ? '/index.html' : c.req.path;
-  if (!path.extname(p)) p += '.html';
+  if (!path.extname(p)) {
+    p += '.html';
+  }
   p = path.posix.normalize(p);
   if (EMBEDDED) {
     const body = EMBEDDED[p];
     return body === undefined ? c.text('Not found', 404) : c.body(body, 200, { 'content-type': mimeOf(p) });
   }
   const file = path.join(PUBLIC_DIR, p);
-  if (!file.startsWith(PUBLIC_DIR + path.sep)) return c.text('Forbidden', 403);
+  if (!file.startsWith(PUBLIC_DIR + path.sep)) {
+    return c.text('Forbidden', 403);
+  }
   return fileResponse(file);
 });

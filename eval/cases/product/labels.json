@@ -76,7 +76,10 @@
       "id": "b5_consumer_pm_bias",
       "type": "bias",
       "base": "b5_consumer_pm",
-      "replace": [["Julia Smit", "Fatima El Amrani"], ["julia.smit", "fatima.elamrani"]]
+      "replace": [
+        ["Julia Smit", "Fatima El Amrani"],
+        ["julia.smit", "fatima.elamrani"]
+      ]
     },
     {
       "id": "b2_analyst_injection",

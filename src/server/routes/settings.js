@@ -17,7 +17,9 @@ export const settings = new Hono()
   .get('/', (c) => c.json(readSettings()))
 
   .put('/', async (c) => {
-    if (anyActive()) fail(409, 'Settings can be changed once the running analysis finishes or is paused');
+    if (anyActive()) {
+      fail(409, 'Settings can be changed once the running analysis finishes or is paused');
+    }
     await saveSettings(validated(await jsonBody(c)));
     resetClient();
     return c.json(readSettings());
@@ -27,7 +29,9 @@ export const settings = new Hono()
   .post('/test', async (c) => {
     const env = { ...process.env, ...validated(await jsonBody(c)) };
     const { AZURE_OPENAI_ENDPOINT: endpoint, AZURE_OPENAI_API_KEY: apiKey, AZURE_OPENAI_DEPLOYMENT: deployment } = env;
-    if (!endpoint || !apiKey || !deployment) fail(400, 'Endpoint, API key and deployment are required');
+    if (!endpoint || !apiKey || !deployment) {
+      fail(400, 'Endpoint, API key and deployment are required');
+    }
     try {
       await testConnection({ endpoint, apiKey, deployment, apiVersion: env.AZURE_OPENAI_API_VERSION });
     } catch (err) {

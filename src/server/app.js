@@ -9,7 +9,11 @@ import { staticFiles } from './routes/static.js';
 
 const api = new Hono()
   .get('/config', (c) =>
-    c.json({ defaultFolder: DEFAULT_FOLDER, configured: isConfigured(), model: process.env.AZURE_OPENAI_DEPLOYMENT || null }),
+    c.json({
+      defaultFolder: DEFAULT_FOLDER,
+      configured: isConfigured(),
+      model: process.env.AZURE_OPENAI_DEPLOYMENT || null,
+    }),
   )
   .route('/runs', runs)
   .route('/uploads', uploads)
@@ -21,7 +25,9 @@ export const app = new Hono()
   .on(['POST', 'PUT', 'DELETE', 'PATCH'], '*', (c) => c.text('Method not allowed', 405))
   .route('/', staticFiles)
   .onError((err, c) => {
-    if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+    if (err instanceof HTTPException) {
+      return c.json({ error: err.message }, err.status);
+    }
     console.error(err);
     return c.json({ error: errorMessage(err) }, 500);
   });

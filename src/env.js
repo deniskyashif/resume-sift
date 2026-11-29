@@ -9,11 +9,15 @@ const SOURCE_ROOT = path.resolve(import.meta.dirname, '..');
 // pdfjs warns about its optional canvas dependency, which is only needed for rendering, not text extraction.
 const warn = console.warn;
 console.warn = (...args) => {
-  if (/@napi-rs\/canvas|Cannot polyfill/.test(String(args[0]))) return;
+  if (/@napi-rs\/canvas|Cannot polyfill/.test(String(args[0]))) {
+    return;
+  }
   warn(...args);
 };
 
-export const DATA_DIR = path.resolve(process.env.DATA_DIR || (IS_COMPILED ? path.dirname(process.execPath) : SOURCE_ROOT));
+export const DATA_DIR = path.resolve(
+  process.env.DATA_DIR || (IS_COMPILED ? path.dirname(process.execPath) : SOURCE_ROOT),
+);
 export const ENV_FILE = path.join(DATA_DIR, '.env');
 
 const ENV_TEMPLATE = `AZURE_OPENAI_ENDPOINT=https://<your-resource>.openai.azure.com
@@ -35,12 +39,21 @@ export function parseEnv(text) {
   const out = {};
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
+    if (!line || line.startsWith('#')) {
+      continue;
+    }
     const eq = line.indexOf('=');
-    if (eq < 0) continue;
-    const key = line.slice(0, eq).trim().replace(/^export\s+/, '');
+    if (eq < 0) {
+      continue;
+    }
+    const key = line
+      .slice(0, eq)
+      .trim()
+      .replace(/^export\s+/, '');
     let value = line.slice(eq + 1).trim();
-    if (/^(['"]).*\1$/.test(value)) value = value.slice(1, -1);
+    if (/^(['"]).*\1$/.test(value)) {
+      value = value.slice(1, -1);
+    }
     out[key] = value;
   }
   return out;
@@ -49,8 +62,11 @@ export function parseEnv(text) {
 if (!existsSync(ENV_FILE)) {
   const example = path.join(DATA_DIR, '.env.example');
   try {
-    if (existsSync(example)) copyFileSync(example, ENV_FILE);
-    else writeFileSync(ENV_FILE, ENV_TEMPLATE);
+    if (existsSync(example)) {
+      copyFileSync(example, ENV_FILE);
+    } else {
+      writeFileSync(ENV_FILE, ENV_TEMPLATE);
+    }
     console.log(`Created ${ENV_FILE}. Fill in your Azure OpenAI settings in the browser or in this file.`);
   } catch (err) {
     console.warn(`Could not create ${ENV_FILE}: ${err instanceof Error ? err.message : err}`);
@@ -65,7 +81,9 @@ try {
   fileValues = parseEnv(readFileSync(ENV_FILE, 'utf8'));
   // Real environment variables take precedence over .env
   for (const [k, v] of Object.entries(fileValues)) {
-    if (process.env[k] === undefined) process.env[k] = v;
+    if (process.env[k] === undefined) {
+      process.env[k] = v;
+    }
   }
 } catch {
   // no .env, rely on the environment
@@ -90,13 +108,19 @@ export function applyEnvUpdates(text, values) {
   const pending = new Map(Object.entries(values));
   const lines = text.split(/\r?\n/).map((raw) => {
     const m = /^\s*(export\s+)?([\w.-]+)\s*=/.exec(raw);
-    if (!m || raw.trim().startsWith('#') || !pending.has(m[2])) return raw;
+    if (!m || raw.trim().startsWith('#') || !pending.has(m[2])) {
+      return raw;
+    }
     const line = `${m[1] || ''}${m[2]}=${quote(/** @type {string} */ (pending.get(m[2])))}`;
     pending.delete(m[2]);
     return line;
   });
-  while (lines.length && lines.at(-1) === '') lines.pop();
-  for (const [k, v] of pending) lines.push(`${k}=${quote(v)}`);
+  while (lines.length && lines.at(-1) === '') {
+    lines.pop();
+  }
+  for (const [k, v] of pending) {
+    lines.push(`${k}=${quote(v)}`);
+  }
   return lines.join(text.includes('\r\n') ? '\r\n' : '\n') + (text.includes('\r\n') ? '\r\n' : '\n');
 }
 

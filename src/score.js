@@ -9,14 +9,25 @@
 const VALUE = { met: 1, partial: 0.5, not_met: 0 };
 const NICE_TO_HAVE_FACTOR = 0.5;
 export const DEFAULT_PRESENTATION_WEIGHT = 0.15;
-export const PRESENTATION_WEIGHTS = { conciseness: 0.25, structure: 0.2, readability: 0.2, impact: 0.2, consistency: 0.1, ats: 0.05 };
+export const PRESENTATION_WEIGHTS = {
+  conciseness: 0.25,
+  structure: 0.2,
+  readability: 0.2,
+  impact: 0.2,
+  consistency: 0.1,
+  ats: 0.05,
+};
 
 // Weighted presentation score (0-10) from the per-dimension judgements.
 /** @param {Presentation | null | undefined} p */
 export function presentationScore(p) {
-  if (!p) return null;
+  if (!p) {
+    return null;
+  }
   let s = 0;
-  for (const [k, w] of Object.entries(PRESENTATION_WEIGHTS)) s += w * Math.min(10, Math.max(0, Number(p[/** @type {keyof typeof PRESENTATION_WEIGHTS} */ (k)]?.score) || 0));
+  for (const [k, w] of Object.entries(PRESENTATION_WEIGHTS)) {
+    s += w * Math.min(10, Math.max(0, Number(p[/** @type {keyof typeof PRESENTATION_WEIGHTS} */ (k)]?.score) || 0));
+  }
   return Math.round(s * 10) / 10;
 }
 
@@ -32,9 +43,15 @@ export function capRecommendation(rubric, evaluation) {
   const critical = statuses.filter((c) => c.weight >= 3);
   /** @type {Recommendation} */
   let cap = 'strong_yes';
-  if (statuses.some((c) => c.s !== 'met')) cap = 'yes';
-  if (critical.filter((c) => c.s === 'partial').length >= 2) cap = 'maybe';
-  if (critical.some((c) => c.s === 'not_met')) cap = 'no';
+  if (statuses.some((c) => c.s !== 'met')) {
+    cap = 'yes';
+  }
+  if (critical.filter((c) => c.s === 'partial').length >= 2) {
+    cap = 'maybe';
+  }
+  if (critical.some((c) => c.s === 'not_met')) {
+    cap = 'no';
+  }
   const rec = REC_ORDER.includes(evaluation.recommendation) ? evaluation.recommendation : 'maybe';
   return REC_ORDER[Math.min(REC_ORDER.indexOf(rec), REC_ORDER.indexOf(cap))];
 }
@@ -57,8 +74,12 @@ export function computeScore(rubric, evaluation, presentation, presentationWeigh
     const w = c.weight ?? 1;
     total += w;
     got += w * VALUE[s];
-    if (s === 'met') mustMet++;
-    if (s === 'partial') mustPartial++;
+    if (s === 'met') {
+      mustMet++;
+    }
+    if (s === 'partial') {
+      mustPartial++;
+    }
   }
   let niceMet = 0;
   for (const c of rubric.nice_to_have) {
@@ -66,13 +87,18 @@ export function computeScore(rubric, evaluation, presentation, presentationWeigh
     const w = (c.weight ?? 1) * NICE_TO_HAVE_FACTOR;
     total += w;
     got += w * VALUE[s];
-    if (s === 'met') niceMet++;
+    if (s === 'met') {
+      niceMet++;
+    }
   }
   const dealbreakerIds = new Set(rubric.dealbreakers.map((d) => d.id));
   const triggered = (evaluation.dealbreakers || []).filter((d) => d.triggered && dealbreakerIds.has(d.id));
   const fitScore = total ? Math.round((got / total) * 1000) / 10 : 0;
   const pScore = presentationScore(presentation);
-  const score = pScore == null ? fitScore : Math.round(((1 - presentationWeight) * fitScore + presentationWeight * pScore * 10) * 10) / 10;
+  const score =
+    pScore == null
+      ? fitScore
+      : Math.round(((1 - presentationWeight) * fitScore + presentationWeight * pScore * 10) * 10) / 10;
   return {
     score,
     fitScore,
@@ -95,8 +121,12 @@ export function computeScore(rubric, evaluation, presentation, presentationWeigh
 export function rankCandidates(candidates) {
   const ok = candidates.filter((c) => c.status === 'done');
   ok.sort((a, b) => {
-    if (a.disqualified !== b.disqualified) return a.disqualified ? 1 : -1;
-    if ((a.llmRank ?? Infinity) !== (b.llmRank ?? Infinity)) return (a.llmRank ?? Infinity) - (b.llmRank ?? Infinity);
+    if (a.disqualified !== b.disqualified) {
+      return a.disqualified ? 1 : -1;
+    }
+    if ((a.llmRank ?? Infinity) !== (b.llmRank ?? Infinity)) {
+      return (a.llmRank ?? Infinity) - (b.llmRank ?? Infinity);
+    }
     return (b.score ?? 0) - (a.score ?? 0) || (b.mustMet ?? 0) - (a.mustMet ?? 0);
   });
   ok.forEach((c, i) => (c.rank = i + 1));

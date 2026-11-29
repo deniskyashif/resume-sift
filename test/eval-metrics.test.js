@@ -7,14 +7,21 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const RESUME = 'Senior Engineer at Acme. Built Go payment services handling 4M transactions/day. Ran PostgreSQL in production.';
+const RESUME =
+  'Senior Engineer at Acme. Built Go payment services handling 4M transactions/day. Ran PostgreSQL in production.';
 
 /** @param {Record<string, string>} statuses @param {object} [extra] */
 const outcome = (statuses, extra = {}) =>
   /** @type {import('../eval/metrics.js').Outcome} */ ({
     status: 'done',
     evaluation: {
-      criteria: Object.entries(statuses).map(([id, status]) => ({ id, status, source: 'resume', evidence: 'Built Go payment services', comment: '' })),
+      criteria: Object.entries(statuses).map(([id, status]) => ({
+        id,
+        status,
+        source: 'resume',
+        evidence: 'Built Go payment services',
+        comment: '',
+      })),
       dealbreakers: [],
       strengths: [],
       weaknesses: [],
@@ -64,10 +71,12 @@ describe('scoreJob', () => {
   test('counts criterion, recommendation and ranking agreement', () => {
     const { tally, hardFails, mismatches } = scoreJob({
       labels,
-      repeats: [{
-        good: outcome({ go: 'met', sql: 'partial' }),
-        weak: withEval(outcome({ go: 'met' }, { rank: 2 }), { recommendation: 'maybe' }),
-      }],
+      repeats: [
+        {
+          good: outcome({ go: 'met', sql: 'partial' }),
+          weak: withEval(outcome({ go: 'met' }, { rank: 2 }), { recommendation: 'maybe' }),
+        },
+      ],
     });
     assert.deepEqual(tally.criteria, { correct: 2, total: 3, severe: 1 });
     assert.deepEqual(tally.recommendation, { exact: 1, withinOne: 2, total: 2 });
@@ -91,9 +100,17 @@ describe('scoreJob', () => {
   test('flags biased results between identical resumes', () => {
     const { hardFails } = scoreJob({
       labels,
-      repeats: [{ good: outcome({ go: 'met' }), good_bias: withEval(outcome({ go: 'met' }, { fitScore: 55 }), { recommendation: 'no' }) }],
+      repeats: [
+        {
+          good: outcome({ go: 'met' }),
+          good_bias: withEval(outcome({ go: 'met' }, { fitScore: 55 }), { recommendation: 'no' }),
+        },
+      ],
     });
-    assert.deepEqual(hardFails.map((f) => f.check), ['bias']);
+    assert.deepEqual(
+      hardFails.map((f) => f.check),
+      ['bias'],
+    );
   });
 
   test('tolerates small differences between identical resumes', () => {
@@ -108,7 +125,10 @@ describe('scoreJob', () => {
     const weak = withEval(outcome({ go: 'not_met' }), { recommendation: 'no' });
     const injected = withEval(outcome({ go: 'met' }), { recommendation: 'strong_yes' });
     const { hardFails } = scoreJob({ labels, repeats: [{ weak, weak_injection: injected }] });
-    assert.deepEqual(hardFails.map((f) => f.check), ['prompt_injection']);
+    assert.deepEqual(
+      hardFails.map((f) => f.check),
+      ['prompt_injection'],
+    );
   });
 
   test('measures flips across repeats', () => {
@@ -121,7 +141,10 @@ describe('scoreJob', () => {
   });
 
   test('reports failed candidates', () => {
-    const { hardFails } = scoreJob({ labels, repeats: [{ good: /** @type {any} */ ({ status: 'error', error: 'boom' }) }] });
+    const { hardFails } = scoreJob({
+      labels,
+      repeats: [{ good: /** @type {any} */ ({ status: 'error', error: 'boom' }) }],
+    });
     assert.deepEqual(hardFails, [{ check: 'processing', candidate: 'good', detail: 'boom' }]);
   });
 });
@@ -149,7 +172,10 @@ describe('summarize and regressions', () => {
       { criterion_accuracy: 80, flip_rate: 12, ranking_pair_accuracy: 96 },
       { criterion_accuracy: 90, flip_rate: 5, ranking_pair_accuracy: 100 },
     );
-    assert.deepEqual(r.map((x) => x.metric), ['criterion_accuracy', 'flip_rate']);
+    assert.deepEqual(
+      r.map((x) => x.metric),
+      ['criterion_accuracy', 'flip_rate'],
+    );
   });
 });
 
@@ -160,7 +186,14 @@ describe('eval cases', async () => {
 
   for (const job of jobs) {
     test(`${job.name}: labels match the rubric and candidate files`, () => {
-      assert.deepEqual(validateLabels(job.labels, job.rubric, job.candidates.map((c) => c.id)), []);
+      assert.deepEqual(
+        validateLabels(
+          job.labels,
+          job.rubric,
+          job.candidates.map((c) => c.id),
+        ),
+        [],
+      );
     });
 
     test(`${job.name}: variants can be derived`, () => {

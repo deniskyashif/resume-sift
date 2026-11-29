@@ -24,7 +24,14 @@ function Dropzone({ onFiles, count }) {
       }}
     >
       Drop PDF files here or click to choose
-      <input type="file" ref=${input} accept="application/pdf" multiple hidden onChange=${(/** @type {Event} */ e) => pick(/** @type {HTMLInputElement} */ (e.currentTarget).files)} />
+      <input
+        type="file"
+        ref=${input}
+        accept="application/pdf"
+        multiple
+        hidden
+        onChange=${(/** @type {Event} */ e) => pick(/** @type {HTMLInputElement} */ (e.currentTarget).files)}
+      />
     </div>
     <div class="small muted" style="margin-top:6px">${count ? `${count} PDF file(s) selected` : ''}</div>
   `;
@@ -39,7 +46,9 @@ function NewRunForm({ config, nameRef, promptRef }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (config) setFolder(config.defaultFolder);
+    if (config) {
+      setFolder(config.defaultFolder);
+    }
   }, [config]);
 
   /** @param {SubmitEvent} e */
@@ -51,7 +60,9 @@ function NewRunForm({ config, nameRef, promptRef }) {
       /** @type {{ jobPrompt: string, name: string, uploadId?: string, folder?: string }} */
       const body = { jobPrompt: promptRef.current.value, name: nameRef.current.value };
       if (source === 'upload') {
-        if (!files.length) throw new Error('Select at least one PDF');
+        if (!files.length) {
+          throw new Error('Select at least one PDF');
+        }
         const { uploadId } = await api('/api/uploads', { method: 'POST' });
         for (const [i, f] of files.entries()) {
           setStatus(`Uploading ${i + 1}/${files.length}…`);
@@ -87,12 +98,24 @@ function NewRunForm({ config, nameRef, promptRef }) {
     </div>
     <label>Resumes</label>
     <div class="row" style="margin-bottom:10px">
-      <label class="check"><input type="radio" name="source" checked=${source === 'folder'} onChange=${() => setSource('folder')} /> Server folder</label>
-      <label class="check"><input type="radio" name="source" checked=${source === 'upload'} onChange=${() => setSource('upload')} /> Upload PDFs</label>
+      <label class="check"
+        ><input type="radio" name="source" checked=${source === 'folder'} onChange=${() => setSource('folder')} />
+        Server folder</label
+      >
+      <label class="check"
+        ><input type="radio" name="source" checked=${source === 'upload'} onChange=${() => setSource('upload')} />
+        Upload PDFs</label
+      >
     </div>
-    ${source === 'folder'
-      ? html`<input type="text" value=${folder} onInput=${(/** @type {Event} */ e) => setFolder(/** @type {HTMLInputElement} */ (e.currentTarget).value)} />`
-      : html`<${Dropzone} onFiles=${setFiles} count=${files.length} />`}
+    ${
+      source === 'folder'
+        ? html`<input
+            type="text"
+            value=${folder}
+            onInput=${(/** @type {Event} */ e) => setFolder(/** @type {HTMLInputElement} */ (e.currentTarget).value)}
+          />`
+        : html`<${Dropzone} onFiles=${setFiles} count=${files.length} />`
+    }
     <div class="row" style="margin-top:16px">
       <button class="primary" type="submit" disabled=${busy}>▶ Start analysis</button>
       <span class="muted">${error ? html`<span style="color:var(--red)">${error}</span>` : status}</span>
@@ -102,34 +125,63 @@ function NewRunForm({ config, nameRef, promptRef }) {
 
 /** @param {{ r: RunSummary }} props */
 function RunStatus({ r }) {
-  if (r.status === 'running') return html`<span class="badge maybe">Running ${r.progress ? `${r.progress.done}/${r.progress.total}` : ''}</span>`;
-  if (r.status === 'review') return html`<span class="badge maybe" title="Rubric is waiting for your approval">Review rubric</span>`;
-  if (r.status === 'stopped')
-    return html`<span class="badge maybe" title=${r.interrupted ? 'Interrupted by server restart' : 'Paused'}>Paused ${r.analyzed}/${r.total}</span>`;
-  if (r.status === 'cancelled') return html`<span class="badge no">Cancelled ${r.analyzed}/${r.total}</span>`;
-  if (r.status === 'error') return html`<span class="badge no" title=${r.error || ''}>Error</span>`;
+  if (r.status === 'running') {
+    return html`<span class="badge maybe">Running ${r.progress ? `${r.progress.done}/${r.progress.total}` : ''}</span>`;
+  }
+  if (r.status === 'review') {
+    return html`<span class="badge maybe" title="Rubric is waiting for your approval">Review rubric</span>`;
+  }
+  if (r.status === 'stopped') {
+    return html`<span class="badge maybe" title=${r.interrupted ? 'Interrupted by server restart' : 'Paused'}
+      >Paused ${r.analyzed}/${r.total}</span
+    >`;
+  }
+  if (r.status === 'cancelled') {
+    return html`<span class="badge no">Cancelled ${r.analyzed}/${r.total}</span>`;
+  }
+  if (r.status === 'error') {
+    return html`<span class="badge no" title=${r.error || ''}>Error</span>`;
+  }
   return html`<span class="badge strong_yes">Done</span>`;
 }
 
 /** @param {{ runs: RunSummary[] | null, cur: string | null, onDelete: (id: string) => void }} props */
 function RunList({ runs, cur, onDelete }) {
-  if (!runs) return html`<div class="empty">Loading…</div>`;
-  if (!runs.length) return html`<div class="empty">No analyses yet.</div>`;
+  if (!runs) {
+    return html`<div class="empty">Loading…</div>`;
+  }
+  if (!runs.length) {
+    return html`<div class="empty">No analyses yet.</div>`;
+  }
   return html`<table>
-    <thead><tr><th>Position</th><th>Created</th><th>Status</th><th>Candidates</th><th>Top candidates</th><th></th></tr></thead>
+    <thead>
+      <tr>
+        <th>Position</th>
+        <th>Created</th>
+        <th>Status</th>
+        <th>Candidates</th>
+        <th>Top candidates</th>
+        <th></th>
+      </tr>
+    </thead>
     <tbody>
       ${runs.map(
-        (r) => html`<tr key=${r.id} data-id=${r.id} class=${cur === r.id ? 'kb-cur' : ''}>
-          <td>
-            <a href=${runUrl(r.id)}><b>${r.name || r.title || 'Untitled'}</b></a>
-            ${r.name && r.title && html`<div class="small muted">${r.title}</div>`}
-          </td>
-          <td class="muted">${fmtDate(r.createdAt)}</td>
-          <td><${RunStatus} r=${r} /></td>
-          <td>${r.analyzed}/${r.total}</td>
-          <td>${r.top.map((t) => html`<span class="tag">${t.name} <b style=${{ color: scoreColor(t.score) }}>${Math.round(t.score)}</b></span>`)}</td>
-          <td style="text-align:right"><button class="danger small" onClick=${() => onDelete(r.id)}>Delete</button></td>
-        </tr>`,
+        (r) =>
+          html`<tr key=${r.id} data-id=${r.id} class=${cur === r.id ? 'kb-cur' : ''}>
+            <td>
+              <a href=${runUrl(r.id)}><b>${r.name || r.title || 'Untitled'}</b></a>
+              ${r.name && r.title && html`<div class="small muted">${r.title}</div>`}
+            </td>
+            <td class="muted">${fmtDate(r.createdAt)}</td>
+            <td><${RunStatus} r=${r} /></td>
+            <td>${r.analyzed}/${r.total}</td>
+            <td>
+              ${r.top.map((t) => html`<span class="tag">${t.name} <b style=${{ color: scoreColor(t.score) }}>${Math.round(t.score)}</b></span>`)}
+            </td>
+            <td style="text-align:right">
+              <button class="danger small" onClick=${() => onDelete(r.id)}>Delete</button>
+            </td>
+          </tr>`,
       )}
     </tbody>
   </table>`;
@@ -145,15 +197,20 @@ function App() {
   const loadRuns = () => api('/api/runs').then(setRuns);
   useEffect(() => {
     api('/api/config').then((/** @type {AppConfig} */ c) => {
-      if (!c.configured) location.replace('/settings?setup=1');
-      else setConfig(c);
+      if (!c.configured) {
+        location.replace('/settings?setup=1');
+      } else {
+        setConfig(c);
+      }
     });
     loadRuns();
   }, []);
 
   /** @param {string} id */
   async function deleteRun(id) {
-    if (!confirm('Delete this analysis?')) return;
+    if (!confirm('Delete this analysis?')) {
+      return;
+    }
     try {
       await api(`/api/runs/${id}`, { method: 'DELETE' });
       loadRuns();
@@ -164,7 +221,9 @@ function App() {
 
   const open = () => {
     const id = cursor.current();
-    if (id) location.href = runUrl(id);
+    if (id) {
+      location.href = runUrl(id);
+    }
   };
   useKeys([
     { keys: 'j', desc: 'next analysis', hint: true, run: () => cursor.move(1) },
@@ -173,7 +232,16 @@ function App() {
     { keys: 'G', desc: 'last analysis', run: () => cursor.to(false) },
     { keys: 'Enter', label: 'Enter / o', desc: 'open analysis', hint: true, run: open },
     { keys: 'o', desc: 'open analysis', run: open },
-    { keys: 'dd', desc: 'delete analysis', run: () => { const id = cursor.current(); if (id) deleteRun(id); } },
+    {
+      keys: 'dd',
+      desc: 'delete analysis',
+      run: () => {
+        const id = cursor.current();
+        if (id) {
+          deleteRun(id);
+        }
+      },
+    },
     { keys: 'i', desc: 'new analysis: focus requirements', hint: true, run: () => focusInput(promptRef.current) },
     { keys: 'a', desc: 'new analysis: focus name', run: () => focusInput(nameRef.current) },
     { keys: '/', desc: 'focus requirements', run: () => focusInput(promptRef.current) },
@@ -184,7 +252,9 @@ function App() {
     <main>
       <section class="panel">
         <h1>New analysis</h1>
-        <p class="muted">Describe the position and its requirements. Resumes will be scored against a rubric generated from this text.</p>
+        <p class="muted">
+          Describe the position and its requirements. Resumes will be scored against a rubric generated from this text.
+        </p>
         <${NewRunForm} config=${config} nameRef=${nameRef} promptRef=${promptRef} />
       </section>
       <section class="panel">

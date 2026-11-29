@@ -70,15 +70,15 @@ const classify = ({ subject, body }) => {
   const lower = subject.toLowerCase();
 
   const isBreaking =
-    /breaking[ -]change/i.test(body) ||
-    /^\w+(\(.*\))?!:/.test(subject) ||
-    /^breaking\b|breaking[ -]change/.test(lower);
-  if (isBreaking) return 'major';
+    /breaking[ -]change/i.test(body) || /^\w+(\(.*\))?!:/.test(subject) || /^breaking\b|breaking[ -]change/.test(lower);
+  if (isBreaking) {
+    return 'major';
+  }
 
-  const isFeature =
-    /^feat(\(.*\))?:/.test(lower) ||
-    /\b(add|adds|added|new|introduce[sd]?|support[s]?)\b/.test(lower);
-  if (isFeature) return 'minor';
+  const isFeature = /^feat(\(.*\))?:/.test(lower) || /\b(add|adds|added|new|introduce[sd]?|support[s]?)\b/.test(lower);
+  if (isFeature) {
+    return 'minor';
+  }
 
   return 'patch';
 };
@@ -101,7 +101,9 @@ const tag = `v${next}`;
 
 // 5. Tag message
 const section = (title, items) => {
-  if (!items.length) return '';
+  if (!items.length) {
+    return '';
+  }
   const lines = items.map((item) => `- ${item}`).join('\n');
   return `\n${title}\n${lines}\n`;
 };

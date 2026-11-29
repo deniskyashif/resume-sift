@@ -1,6 +1,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeScore, capRecommendation, presentationScore, rankCandidates, PRESENTATION_WEIGHTS } from '../src/score.js';
+import {
+  computeScore,
+  capRecommendation,
+  presentationScore,
+  rankCandidates,
+  PRESENTATION_WEIGHTS,
+} from '../src/score.js';
 
 /** @typedef {import('../src/types.js').Rubric} Rubric */
 /** @typedef {import('../src/types.js').Evaluation} Evaluation */
@@ -25,7 +31,13 @@ const rubric = {
  * @returns {Evaluation}
  */
 const evaluation = (statuses, extra = {}) => ({
-  criteria: Object.entries(statuses).map(([id, status]) => ({ id, status, source: 'resume', evidence: '', comment: '' })),
+  criteria: Object.entries(statuses).map(([id, status]) => ({
+    id,
+    status,
+    source: 'resume',
+    evidence: '',
+    comment: '',
+  })),
   dealbreakers: [{ id: 'visa', triggered: false, evidence: '' }],
   strengths: [],
   weaknesses: [],
@@ -80,13 +92,21 @@ describe('computeScore', () => {
   });
 
   test('a triggered dealbreaker disqualifies', () => {
-    const s = computeScore(rubric, evaluation(allMet, { dealbreakers: [{ id: 'visa', triggered: true, evidence: 'needs visa' }] }), null);
+    const s = computeScore(
+      rubric,
+      evaluation(allMet, { dealbreakers: [{ id: 'visa', triggered: true, evidence: 'needs visa' }] }),
+      null,
+    );
     assert.equal(s.disqualified, true);
     assert.deepEqual(s.triggeredDealbreakers, ['visa']);
   });
 
   test('ignores triggered dealbreakers that are not in the rubric', () => {
-    const s = computeScore(rubric, evaluation(allMet, { dealbreakers: [{ id: 'made_up', triggered: true, evidence: '' }] }), null);
+    const s = computeScore(
+      rubric,
+      evaluation(allMet, { dealbreakers: [{ id: 'made_up', triggered: true, evidence: '' }] }),
+      null,
+    );
     assert.equal(s.disqualified, false);
   });
 });
@@ -115,7 +135,10 @@ describe('capRecommendation', () => {
   });
 
   test('treats an unknown recommendation as maybe', () => {
-    assert.equal(capRecommendation(rubric, evaluation(allMet, { recommendation: /** @type {any} */ ('great') })), 'maybe');
+    assert.equal(
+      capRecommendation(rubric, evaluation(allMet, { recommendation: /** @type {any} */ ('great') })),
+      'maybe',
+    );
   });
 
   test('a missing critical must-have counts as not met', () => {
@@ -147,7 +170,8 @@ describe('presentationScore', () => {
 
 describe('rankCandidates', () => {
   /** @param {string} id @param {object} props */
-  const c = (id, props) => /** @type {any} */ ({ id, status: 'done', disqualified: false, score: 50, mustMet: 0, ...props });
+  const c = (id, props) =>
+    /** @type {any} */ ({ id, status: 'done', disqualified: false, score: 50, mustMet: 0, ...props });
 
   test('orders by llmRank, then score, then must-haves met; disqualified and failed last', () => {
     const ranked = rankCandidates([
@@ -159,7 +183,13 @@ describe('rankCandidates', () => {
       c('reranked2', { llmRank: 2, score: 70 }),
       c('reranked1', { llmRank: 1, score: 65 }),
     ]);
-    assert.deepEqual(ranked.map((x) => x.id), ['reranked1', 'reranked2', 'tieMoreMust', 'tie', 'low', 'dq', 'failed']);
-    assert.deepEqual(ranked.map((x) => x.rank), [1, 2, 3, 4, 5, 6, null]);
+    assert.deepEqual(
+      ranked.map((x) => x.id),
+      ['reranked1', 'reranked2', 'tieMoreMust', 'tie', 'low', 'dq', 'failed'],
+    );
+    assert.deepEqual(
+      ranked.map((x) => x.rank),
+      [1, 2, 3, 4, 5, 6, null],
+    );
   });
 });

@@ -52,7 +52,9 @@ export const runDir = (id) => path.join(RUNS_DIR, id);
 export async function cached(kind, key, compute) {
   const file = path.join(CACHE_DIR, kind, `${key}.json`);
   const hit = await readJSON(file);
-  if (hit) return hit;
+  if (hit) {
+    return hit;
+  }
   const value = await compute();
   await writeJSON(file, value);
   return value;
@@ -65,7 +67,9 @@ export async function listRuns() {
   const runs = [];
   for (const id of ids) {
     const meta = await readJSON(path.join(runDir(id), 'meta.json'));
-    if (meta) runs.push(meta);
+    if (meta) {
+      runs.push(meta);
+    }
   }
   return runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }

@@ -10,7 +10,11 @@
     "typecheck": "tsc -p jsconfig.json",
     "test": "node --test \"test/**/*.test.js\"",
     "eval": "node --env-file-if-exists=.env eval/run.js",
-    "vendor": "node scripts/vendor.js"
+    "vendor": "node scripts/vendor.js",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "lint:fix": "eslint --fix ."
   },
   "type": "module",
   "engines": {
@@ -30,8 +34,10 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
     "htm": "^3.1.1",
     "preact": "^11.2.0",
+    "prettier": "^3.10.1",
     "typescript": "^7.0.2"
   }
 }

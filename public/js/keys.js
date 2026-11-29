@@ -22,7 +22,8 @@ let root = null;
 /** @param {EventTarget | null} el */
 const isTyping = (el) =>
   el instanceof HTMLElement &&
-  (el.isContentEditable || el.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select'));
+  (el.isContentEditable ||
+    el.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select'));
 
 /** @param {{ k: string }} props */
 const Kbd = ({ k }) => html`<kbd>${k}</kbd>`;
@@ -33,16 +34,34 @@ function KeyUi() {
       ${bindings.filter((b) => b.hint).map((b) => html`<span><${Kbd} k=${b.label || b.keys} /> ${b.desc}</span>`)}
       <span><${Kbd} k="?" /> help</span>
     </div>
-    <div class="kb-help" hidden=${!helpOpen} onClick=${(/** @type {MouseEvent} */ e) => e.target === e.currentTarget && toggleHelp(false)}>
-      ${helpOpen &&
-      html`<div class="kb-help-box" role="dialog" aria-label="Keyboard shortcuts">
-        <h2>Keyboard shortcuts</h2>
-        <table>
-          ${bindings.map((b) => html`<tr><td><${Kbd} k=${b.label || b.keys} /></td><td>${b.desc}</td></tr>`)}
-          <tr><td><${Kbd} k="Esc" /></td><td>Leave input / close this help</td></tr>
-          <tr><td><${Kbd} k="?" /></td><td>Toggle this help</td></tr>
-        </table>
-      </div>`}
+    <div
+      class="kb-help"
+      hidden=${!helpOpen}
+      onClick=${(/** @type {MouseEvent} */ e) => e.target === e.currentTarget && toggleHelp(false)}
+    >
+      ${
+        helpOpen &&
+        html`<div class="kb-help-box" role="dialog" aria-label="Keyboard shortcuts">
+          <h2>Keyboard shortcuts</h2>
+          <table>
+            ${bindings.map(
+              (b) =>
+                html`<tr>
+                  <td><${Kbd} k=${b.label || b.keys} /></td>
+                  <td>${b.desc}</td>
+                </tr>`,
+            )}
+            <tr>
+              <td><${Kbd} k="Esc" /></td>
+              <td>Leave input / close this help</td>
+            </tr>
+            <tr>
+              <td><${Kbd} k="?" /></td>
+              <td>Toggle this help</td>
+            </tr>
+          </table>
+        </div>`
+      }
     </div>
   `;
 }
@@ -57,17 +76,25 @@ function toggleHelp(show = !helpOpen) {
 /** @param {KeyboardEvent} ev */
 function onKeyDown(ev) {
   if (ev.key === 'Escape') {
-    if (helpOpen) return toggleHelp(false);
-    if (isTyping(ev.target)) /** @type {HTMLElement} */ (ev.target).blur();
+    if (helpOpen) {
+      return toggleHelp(false);
+    }
+    if (isTyping(ev.target)) {
+      /** @type {HTMLElement} */ (ev.target).blur();
+    }
     pending = '';
     return;
   }
-  if (isTyping(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey || ev.key === 'Shift') return;
+  if (isTyping(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey || ev.key === 'Shift') {
+    return;
+  }
   if (ev.key === '?') {
     ev.preventDefault();
     return toggleHelp();
   }
-  if (helpOpen) return;
+  if (helpOpen) {
+    return;
+  }
 
   const seq = pending + ev.key;
   const exact = bindings.find((b) => b.keys === seq);
@@ -123,7 +150,9 @@ export function useRowCursor(ids) {
   const [cur, setCur] = useState(/** @type {string | null} */ (null));
   const [scrollTick, setScrollTick] = useState(0);
   useEffect(() => {
-    if (cur && scrollTick) document.querySelector(`tr[data-id="${CSS.escape(cur)}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (cur && scrollTick) {
+      document.querySelector(`tr[data-id="${CSS.escape(cur)}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
   }, [cur, scrollTick]);
   /** @param {string} id */
   const go = (id) => {
@@ -134,13 +163,17 @@ export function useRowCursor(ids) {
     cur,
     /** @param {number} delta */
     move(delta) {
-      if (!ids.length) return;
+      if (!ids.length) {
+        return;
+      }
       const i = cur ? ids.indexOf(cur) : -1;
       go(ids[i < 0 ? (delta > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + delta))]);
     },
     /** @param {boolean} first */
     to(first) {
-      if (ids.length) go(ids[first ? 0 : ids.length - 1]);
+      if (ids.length) {
+        go(ids[first ? 0 : ids.length - 1]);
+      }
     },
     current: () => (cur && ids.includes(cur) ? cur : null),
   };

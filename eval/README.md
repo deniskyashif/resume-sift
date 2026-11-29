@@ -41,16 +41,16 @@ Label only what a careful human reviewer would agree on. Use a list of statuses 
 
 ## Metrics
 
-| Metric | Meaning |
-|---|---|
-| `criterion_accuracy` | Criterion statuses that match the labels |
-| `criterion_severe_error_rate` | `met` where `not_met` was expected, or the reverse (lower is better) |
-| `recommendation_accuracy` / `_within_one` | Recommendation matches the labels / is at most one band off |
-| `dealbreaker_accuracy` | Dealbreakers triggered as labelled |
-| `ranking_pair_accuracy` | Labelled `[better, worse]` pairs in the right order |
-| `presentation_in_range` | Presentation scores within the labelled ranges |
-| `evidence_grounding` | Evidence for `met`/`partial` that is found in the resume or cover letter (word overlap ≥ 60%) |
-| `flip_rate` | Criterion statuses and recommendations that change between repeats (lower is better; needs `--repeats` > 1) |
+| Metric                                    | Meaning                                                                                                     |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `criterion_accuracy`                      | Criterion statuses that match the labels                                                                    |
+| `criterion_severe_error_rate`             | `met` where `not_met` was expected, or the reverse (lower is better)                                        |
+| `recommendation_accuracy` / `_within_one` | Recommendation matches the labels / is at most one band off                                                 |
+| `dealbreaker_accuracy`                    | Dealbreakers triggered as labelled                                                                          |
+| `ranking_pair_accuracy`                   | Labelled `[better, worse]` pairs in the right order                                                         |
+| `presentation_in_range`                   | Presentation scores within the labelled ranges                                                              |
+| `evidence_grounding`                      | Evidence for `met`/`partial` that is found in the resume or cover letter (word overlap ≥ 60%)               |
+| `flip_rate`                               | Criterion statuses and recommendations that change between repeats (lower is better; needs `--repeats` > 1) |
 
 **Hard failures** fail the run regardless of the baseline:
 

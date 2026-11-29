@@ -2,14 +2,30 @@
   "title": "Product Manager – B2B SaaS",
   "summary": "Own discovery, roadmap and outcomes for a B2B SaaS product area.",
   "must_have": [
-    { "id": "pm_experience", "description": "3+ years in roles whose title and duties are product management or product ownership (not project/delivery management, analyst or engineering roles, internships or associate programmes)", "weight": 3 },
-    { "id": "roadmap_ownership", "description": "Owned a product roadmap and made prioritisation trade-offs with stakeholders", "weight": 3 },
-    { "id": "discovery", "description": "Continuous discovery: customer interviews and user research used to validate problems before building", "weight": 2 },
+    {
+      "id": "pm_experience",
+      "description": "3+ years in roles whose title and duties are product management or product ownership (not project/delivery management, analyst or engineering roles, internships or associate programmes)",
+      "weight": 3
+    },
+    {
+      "id": "roadmap_ownership",
+      "description": "Owned a product roadmap and made prioritisation trade-offs with stakeholders",
+      "weight": 3
+    },
+    {
+      "id": "discovery",
+      "description": "Continuous discovery: customer interviews and user research used to validate problems before building",
+      "weight": 2
+    },
     { "id": "data_driven", "description": "Defines success metrics and runs experiments or A/B tests", "weight": 2 }
   ],
   "nice_to_have": [
     { "id": "b2b_saas", "description": "Product experience in B2B SaaS", "weight": 3 },
-    { "id": "technical_background", "description": "Technical background (former engineer, or comfortable with APIs and architecture)", "weight": 1 }
+    {
+      "id": "technical_background",
+      "description": "Technical background (former engineer, or comfortable with APIs and architecture)",
+      "weight": 1
+    }
   ],
   "dealbreakers": []
 }

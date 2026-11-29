@@ -1,7 +1,22 @@
 import { html, render, useEffect, useRef, useState } from './lib/html.js';
 import {
-  api, qs, errorMessage, smoothScroll, Header, ScoreRing, ScoreBar, RecBadge, Bullets, Tags,
-  candName, isDone, allCriteria, STATUS_ICON, REVIEW_LABEL, runUrl, candidateUrl,
+  api,
+  qs,
+  errorMessage,
+  smoothScroll,
+  Header,
+  ScoreRing,
+  ScoreBar,
+  RecBadge,
+  Bullets,
+  Tags,
+  candName,
+  isDone,
+  allCriteria,
+  STATUS_ICON,
+  REVIEW_LABEL,
+  runUrl,
+  candidateUrl,
 } from './common.js';
 import { useKeys, focusInput } from './keys.js';
 
@@ -17,17 +32,31 @@ const cid = qs('c') || '';
 const pdfUrl = `/api/runs/${runId}/pdf/${cid}`;
 
 /** @type {Record<PresentationDimension, string>} */
-const DIM_LABEL = { conciseness: 'Conciseness', structure: 'Structure', readability: 'Readability', impact: 'Impact', consistency: 'Consistency', ats: 'ATS-friendliness' };
-const LENGTH_LABEL = { too_short: 'Too short', appropriate: 'Appropriate length', slightly_long: 'Slightly long', too_long: 'Too long' };
+const DIM_LABEL = {
+  conciseness: 'Conciseness',
+  structure: 'Structure',
+  readability: 'Readability',
+  impact: 'Impact',
+  consistency: 'Consistency',
+  ats: 'ATS-friendliness',
+};
+const LENGTH_LABEL = {
+  too_short: 'Too short',
+  appropriate: 'Appropriate length',
+  slightly_long: 'Slightly long',
+  too_long: 'Too long',
+};
 const SEV_ICON = { high: '🔴', medium: '🟠', low: '🟡' };
 /** @type {Record<string, string>} */
 const SEGMENTATION_NOTE = {
-  resume_in_cover_letter: 'No "Resume/CV" attachment found — the document uploaded as the cover letter was evaluated as the resume.',
+  resume_in_cover_letter:
+    'No "Resume/CV" attachment found — the document uploaded as the cover letter was evaluated as the resume.',
   fallback: 'No labelled attachments found — the whole PDF was evaluated as the resume.',
 };
 
 /** @param {number[] | undefined} ps */
-const pageList = (ps) => (ps?.length ? `${ps.length > 1 ? 'pages' : 'page'} ${ps[0]}${ps.length > 1 ? `–${ps.at(-1)}` : ''}` : '—');
+const pageList = (ps) =>
+  ps?.length ? `${ps.length > 1 ? 'pages' : 'page'} ${ps[0]}${ps.length > 1 ? `–${ps.at(-1)}` : ''}` : '—';
 
 /**
  * A page section that registers in the nav rail.
@@ -39,15 +68,20 @@ const Section = ({ id, nav, class: cls = '', cur, children }) =>
 /** @param {{ c: DoneCandidate }} props */
 function ScoreBreakdown({ c }) {
   if (c.presentationScore == null) {
-    return html`<div><b>Overall score ${c.score}/100</b> = job fit ${c.fitScore}/100 (how well the résumé matches the role's requirements)</div>`;
+    return html`<div>
+      <b>Overall score ${c.score}/100</b> = job fit ${c.fitScore}/100 (how well the résumé matches the role's
+      requirements)
+    </div>`;
   }
   const w = c.presentationWeight ?? 0.15;
   return html`
     <div>
-      <b>Overall score ${c.score}/100</b> = ${Math.round((1 - w) * 100)}% × job fit <b>${c.fitScore}/100</b> + ${Math.round(w * 100)}% × résumé presentation <b>${c.presentationScore}/10</b>
+      <b>Overall score ${c.score}/100</b> = ${Math.round((1 - w) * 100)}% × job fit <b>${c.fitScore}/100</b> +
+      ${Math.round(w * 100)}% × résumé presentation <b>${c.presentationScore}/10</b>
     </div>
     <div style="padding-left:12px">
-      Job fit: weighted share of must-have and nice-to-have requirements met. Presentation: quality of the résumé itself (conciseness, structure, readability, impact, consistency, ATS-friendliness).
+      Job fit: weighted share of must-have and nice-to-have requirements met. Presentation: quality of the résumé itself
+      (conciseness, structure, readability, impact, consistency, ATS-friendliness).
     </div>
   `;
 }
@@ -56,7 +90,9 @@ function ScoreBreakdown({ c }) {
 function Summary({ c, cur }) {
   const p = c.profile;
   const e = c.evaluation;
-  const contact = [p.email && `✉ ${p.email}`, p.phone && `☎ ${p.phone}`, p.location && `📍 ${p.location}`].filter(Boolean).join('\u00a0\u00a0 ');
+  const contact = [p.email && `✉ ${p.email}`, p.phone && `☎ ${p.phone}`, p.location && `📍 ${p.location}`]
+    .filter(Boolean)
+    .join('\u00a0\u00a0 ');
   const mustNotMet = c.mustTotal - c.mustMet - c.mustPartial;
   return html`<${Section} id="s-summary" nav="Summary" cur=${cur}>
     <div class="row" style="align-items:flex-start;gap:20px">
@@ -68,10 +104,12 @@ function Summary({ c, cur }) {
           ${[p.current_role, p.current_company].filter(Boolean).join(' @ ')}${p.total_years_experience ? ` · ${p.total_years_experience} years experience` : ''}
         </div>
         <div class="small muted" style="margin-top:4px">${contact}</div>
-        ${p.links.length > 0 &&
-        html`<div class="small" style="margin-top:4px">
-          ${p.links.map((l, i) => html`${i > 0 && ' · '}<a href=${/^https?:/.test(l) ? l : 'https://' + l} target="_blank">${l}</a>`)}
-        </div>`}
+        ${
+          p.links.length > 0 &&
+          html`<div class="small" style="margin-top:4px">
+            ${p.links.map((l, i) => html`${i > 0 && ' · '}<a href=${/^https?:/.test(l) ? l : 'https://' + l} target="_blank">${l}</a>`)}
+          </div>`
+        }
       </div>
     </div>
     <p style="margin-top:16px;font-size:15px">${e.fit_summary}</p>
@@ -80,11 +118,16 @@ function Summary({ c, cur }) {
       <${ScoreBreakdown} c=${c} />
       <div>
         <b>Must-have requirements:</b>${' '}
-        ${c.mustTotal
-          ? `${c.mustMet} of ${c.mustTotal} fully met${c.mustPartial ? `, ${c.mustPartial} partially met` : ''}${mustNotMet > 0 ? `, ${mustNotMet} not met` : ''}`
-          : 'none defined for this role'}
+        ${
+          c.mustTotal
+            ? `${c.mustMet} of ${c.mustTotal} fully met${c.mustPartial ? `, ${c.mustPartial} partially met` : ''}${mustNotMet > 0 ? `, ${mustNotMet} not met` : ''}`
+            : 'none defined for this role'
+        }
       </div>
-      <div><b>Nice-to-have requirements:</b> ${c.niceTotal ? `${c.niceMet} of ${c.niceTotal} met` : 'none defined for this role'}</div>
+      <div>
+        <b>Nice-to-have requirements:</b>
+        ${c.niceTotal ? `${c.niceMet} of ${c.niceTotal} met` : 'none defined for this role'}
+      </div>
       ${c.rerankRationale && html`<div>★ ${c.rerankRationale}</div>`}
     </div>
     ${c.segmentation && SEGMENTATION_NOTE[c.segmentation] && html`<div class="small" style="margin-top:8px;color:var(--amber)">⚠️ ${SEGMENTATION_NOTE[c.segmentation]}</div>`}
@@ -95,16 +138,26 @@ function Summary({ c, cur }) {
 function Dealbreakers({ c, rubric, cur }) {
   const items = rubric.dealbreakers.map((d) => ({ d, ev: c.evaluation.dealbreakers.find((x) => x.id === d.id) }));
   const triggered = items.filter((x) => x.ev?.triggered).length;
-  return html`<${Section} id="s-dealbreakers" nav="Dealbreakers" class="dealbreakers ${triggered ? 'triggered' : 'clear'}" cur=${cur}>
-    <h2>${triggered ? `⛔ ${triggered} dealbreaker${triggered > 1 ? 's' : ''} triggered` : '✅ No dealbreakers triggered'}</h2>
+  return html`<${Section}
+    id="s-dealbreakers"
+    nav="Dealbreakers"
+    class="dealbreakers ${triggered ? 'triggered' : 'clear'}"
+    cur=${cur}
+  >
+    <h2>
+      ${triggered ? `⛔ ${triggered} dealbreaker${triggered > 1 ? 's' : ''} triggered` : '✅ No dealbreakers triggered'}
+    </h2>
     ${items.map(
-      ({ d, ev }) => html`<div class="db-item">
-        <span class="db-status ${ev?.triggered ? 'triggered' : 'clear'}">${ev?.triggered ? 'Triggered' : 'Clear'}</span>
-        <div>
-          <div class="small muted">${d.description}</div>
-          ${ev?.evidence && html`<div class="db-assessment">${ev.evidence}</div>`}
-        </div>
-      </div>`,
+      ({ d, ev }) =>
+        html`<div class="db-item">
+          <span class="db-status ${ev?.triggered ? 'triggered' : 'clear'}"
+            >${ev?.triggered ? 'Triggered' : 'Clear'}</span
+          >
+          <div>
+            <div class="small muted">${d.description}</div>
+            ${ev?.evidence && html`<div class="db-assessment">${ev.evidence}</div>`}
+          </div>
+        </div>`,
     )}
   <//>`;
 }
@@ -115,7 +168,9 @@ function Dealbreakers({ c, rubric, cur }) {
  */
 function ReviewPanel({ c, initial, cur, api: handle }) {
   const [decision, setDecisionState] = useState(initial?.decision ?? null);
-  const [status, setStatus] = useState(initial?.updatedAt ? `Saved ${new Date(initial.updatedAt).toLocaleString()}` : 'Keys: y / m / n to mark');
+  const [status, setStatus] = useState(
+    initial?.updatedAt ? `Saved ${new Date(initial.updatedAt).toLocaleString()}` : 'Keys: y / m / n to mark',
+  );
   const notesRef = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const timer = useRef(/** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined));
   const dirty = useRef(false);
@@ -149,7 +204,14 @@ function ReviewPanel({ c, initial, cur, api: handle }) {
   useEffect(() => {
     handle.current.notes = notesRef.current;
     const flush = () => {
-      if (dirty.current) fetch(url, { method: 'PUT', keepalive: true, headers: { 'content-type': 'application/json' }, body: body(latest.current) });
+      if (dirty.current) {
+        fetch(url, {
+          method: 'PUT',
+          keepalive: true,
+          headers: { 'content-type': 'application/json' },
+          body: body(latest.current),
+        });
+      }
     };
     addEventListener('beforeunload', flush);
     return () => removeEventListener('beforeunload', flush);
@@ -159,7 +221,15 @@ function ReviewPanel({ c, initial, cur, api: handle }) {
     <h2>📝 Your review</h2>
     <div class="decisions">
       ${Object.entries(REVIEW_LABEL).map(
-        ([k, label]) => html`<button type="button" data-decision=${k} class=${decision === k ? 'active' : ''} onClick=${() => setDecision(/** @type {ReviewDecision} */ (k))}>${label}</button>`,
+        ([k, label]) =>
+          html`<button
+            type="button"
+            data-decision=${k}
+            class=${decision === k ? 'active' : ''}
+            onClick=${() => setDecision(/** @type {ReviewDecision} */ (k))}
+          >
+            ${label}
+          </button>`,
       )}
     </div>
     <textarea
@@ -186,10 +256,17 @@ function Requirements({ c, rubric, cur }) {
   /** @param {'must_have' | 'nice_to_have'} type @param {string} title */
   const block = (type, title) => {
     const items = crit.filter((x) => x.type === type);
-    if (!items.length) return null;
+    if (!items.length) {
+      return null;
+    }
     return html`<h3 style="margin-top:12px">${title}</h3>
       ${items.map((r) => {
-        const ev = evalById.get(r.id) || { status: /** @type {const} */ ('not_met'), evidence: '', comment: 'Not evaluated', source: undefined };
+        const ev = evalById.get(r.id) || {
+          status: /** @type {const} */ ('not_met'),
+          evidence: '',
+          comment: 'Not evaluated',
+          source: undefined,
+        };
         return html`<div class="crit">
           <div class="icon">${STATUS_ICON[ev.status]}</div>
           <div>
@@ -206,8 +283,7 @@ function Requirements({ c, rubric, cur }) {
   };
   return html`<${Section} id="s-requirements" nav="Requirements" cur=${cur}>
     <h2>Requirements breakdown</h2>
-    ${block('must_have', 'Must have')}
-    ${block('nice_to_have', 'Nice to have')}
+    ${block('must_have', 'Must have')} ${block('nice_to_have', 'Nice to have')}
   <//>`;
 }
 
@@ -215,7 +291,9 @@ function Requirements({ c, rubric, cur }) {
 function PresentationPanel({ c, cur }) {
   const pr = c.presentation;
   const L = c.layout;
-  if (!pr) return null;
+  if (!pr) {
+    return null;
+  }
   return html`<${Section} id="s-presentation" nav="Presentation" cur=${cur}>
     <h2>📄 Presentation <span class="muted" style="font-weight:normal">· ${c.presentationScore}/10</span></h2>
     <p>${pr.summary}</p>
@@ -229,23 +307,33 @@ function PresentationPanel({ c, cur }) {
       })}
     </div>
     <p class="small" style="margin-top:12px"><b>${LENGTH_LABEL[pr.length_verdict] || ''}</b> — ${pr.length_comment}</p>
-    ${L &&
-    html`<div class="small muted">
-      ${L.pages} page(s) · ${L.words} words · ${L.bullets} bullets (avg ${L.avg_bullet_words} words, ${L.bullets_over_two_lines} over two lines) ·
-      ${' '}${L.dense_paragraphs} dense paragraph(s)${L.multi_column_pages ? ' · multi-column' : ''}${L.date_styles.length > 1 ? ` · mixed date formats (${L.date_styles.join(', ')})` : ''}
-    </div>`}
-    ${pr.issues.length > 0 &&
-    html`<h3 style="margin-top:12px">Issues</h3>
-      ${pr.issues.map(
-        (i) => html`<div class="crit">
-          <div class="icon">${SEV_ICON[i.severity]}</div>
-          <div>
-            <b>${i.issue}</b> <span class="weight">· ${DIM_LABEL[i.dimension] || i.dimension}</span>
-            ${i.example && html`<blockquote>“${i.example}”</blockquote>`}
-          </div>
-        </div>`,
-      )}`}
-    ${pr.positives.length > 0 && html`<h3 style="margin-top:12px">Done well</h3><${Bullets} class="small" items=${pr.positives} />`}
+    ${
+      L &&
+      html`<div class="small muted">
+        ${L.pages} page(s) · ${L.words} words · ${L.bullets} bullets (avg ${L.avg_bullet_words} words,
+        ${L.bullets_over_two_lines} over two lines) · ${' '}${L.dense_paragraphs} dense
+        paragraph(s)${L.multi_column_pages ? ' · multi-column' : ''}${L.date_styles.length > 1 ? ` · mixed date formats (${L.date_styles.join(', ')})` : ''}
+      </div>`
+    }
+    ${
+      pr.issues.length > 0 &&
+      html`<h3 style="margin-top:12px">Issues</h3>
+        ${pr.issues.map(
+          (i) =>
+            html`<div class="crit">
+              <div class="icon">${SEV_ICON[i.severity]}</div>
+              <div>
+                <b>${i.issue}</b> <span class="weight">· ${DIM_LABEL[i.dimension] || i.dimension}</span>
+                ${i.example && html`<blockquote>“${i.example}”</blockquote>`}
+              </div>
+            </div>`,
+        )}`
+    }
+    ${
+      pr.positives.length > 0 &&
+      html`<h3 style="margin-top:12px">Done well</h3>
+        <${Bullets} class="small" items=${pr.positives} />`
+    }
     ${pr.cover_letter_note && html`<p class="small" style="margin-top:12px"><b>Cover letter:</b> ${pr.cover_letter_note}</p>`}
   <//>`;
 }
@@ -258,31 +346,48 @@ function ProfileSections({ c, cur }) {
       <h2>Experience</h2>
       ${p.summary && html`<p class="muted">${p.summary}</p>`}
       <div class="timeline">
-        ${p.experience.length
-          ? p.experience.map(
-              (x) => html`<div class="item">
-                <b>${x.title}</b> · ${x.company}
-                <div class="small muted">${x.start}${x.end ? ' – ' + x.end : ''}</div>
-                <${Bullets} class="small" items=${x.highlights} />
-              </div>`,
-            )
-          : html`<div class="muted">No experience listed</div>`}
+        ${
+          p.experience.length
+            ? p.experience.map(
+                (x) =>
+                  html`<div class="item">
+                    <b>${x.title}</b> · ${x.company}
+                    <div class="small muted">${x.start}${x.end ? ' – ' + x.end : ''}</div>
+                    <${Bullets} class="small" items=${x.highlights} />
+                  </div>`,
+              )
+            : html`<div class="muted">No experience listed</div>`
+        }
       </div>
     <//>
     <div class="grid cols-2">
       <${Section} id="s-education" nav="Education" cur=${cur}>
         <h2>Education</h2>
-        ${p.education.length
-          ? p.education.map(
-              (ed) => html`<div style="margin-bottom:8px"><b>${ed.degree}</b><div class="small muted">${ed.institution}${ed.year ? ' · ' + ed.year : ''}</div></div>`,
-            )
-          : html`<div class="muted">—</div>`}
-        ${p.certifications.length > 0 && html`<h3 style="margin-top:12px">Certifications</h3><${Bullets} class="small" items=${p.certifications} />`}
+        ${
+          p.education.length
+            ? p.education.map(
+                (ed) =>
+                  html`<div style="margin-bottom:8px">
+                    <b>${ed.degree}</b>
+                    <div class="small muted">${ed.institution}${ed.year ? ' · ' + ed.year : ''}</div>
+                  </div>`,
+              )
+            : html`<div class="muted">—</div>`
+        }
+        ${
+          p.certifications.length > 0 &&
+          html`<h3 style="margin-top:12px">Certifications</h3>
+            <${Bullets} class="small" items=${p.certifications} />`
+        }
       <//>
       <${Section} id="s-skills" nav="Skills" cur=${cur}>
         <h2>Skills</h2>
         <${Tags} items=${p.skills} />
-        ${p.languages.length > 0 && html`<h3 style="margin-top:12px">Languages</h3><${Tags} items=${p.languages} />`}
+        ${
+          p.languages.length > 0 &&
+          html`<h3 style="margin-top:12px">Languages</h3>
+            <${Tags} items=${p.languages} />`
+        }
       <//>
     </div>
   `;
@@ -292,19 +397,22 @@ function ProfileSections({ c, cur }) {
  * Dot navigation on the left edge, highlighting the section in view.
  * @param {{ sections: { id: string, nav: string }[], active: string | null }} props
  */
-const NavRail = ({ sections, active }) => html`<nav class="nav-rail" aria-label="Sections">
-  ${sections.map(
-    (s) => html`<a
-      href=${`#${s.id}`}
-      class=${active === s.id ? 'active' : ''}
-      aria-label=${s.nav}
-      onClick=${(/** @type {MouseEvent} */ ev) => {
-        ev.preventDefault();
-        document.getElementById(s.id)?.scrollIntoView({ behavior: smoothScroll(), block: 'start' });
-      }}
-    ><i></i><span>${s.nav}</span></a>`,
-  )}
-</nav>`;
+const NavRail = ({ sections, active }) =>
+  html`<nav class="nav-rail" aria-label="Sections">
+    ${sections.map(
+      (s) =>
+        html`<a
+          href=${`#${s.id}`}
+          class=${active === s.id ? 'active' : ''}
+          aria-label=${s.nav}
+          onClick=${(/** @type {MouseEvent} */ ev) => {
+            ev.preventDefault();
+            document.getElementById(s.id)?.scrollIntoView({ behavior: smoothScroll(), block: 'start' });
+          }}
+          ><i></i><span>${s.nav}</span></a
+        >`,
+    )}
+  </nav>`;
 
 /** @param {Element} el */
 const inView = (el) => {
@@ -319,7 +427,9 @@ function CandidatePage({ data, c }) {
   const idx = ranked.findIndex((x) => x.id === c.id);
   const prev = ranked[idx - 1];
   const next = ranked[idx + 1];
-  const review = useRef(/** @type {{ setDecision?: (d: ReviewDecision) => void, notes?: HTMLTextAreaElement | null }} */ ({}));
+  const review = useRef(
+    /** @type {{ setDecision?: (d: ReviewDecision) => void, notes?: HTMLTextAreaElement | null }} */ ({}),
+  );
   const [sections, setSections] = useState(/** @type {{ id: string, nav: string }[]} */ ([]));
   const [cur, setCur] = useState(/** @type {string | null} */ (null));
   const [active, setActive] = useState(/** @type {string | null} */ (null));
@@ -350,7 +460,10 @@ function CandidatePage({ data, c }) {
     let i = els.findIndex((el) => el.id === cur);
     if (i < 0 || !inView(els[i])) {
       const tops = els.map((s) => s.getBoundingClientRect().top - 16);
-      i = Math.max(0, tops.findLastIndex((t) => t <= 4));
+      i = Math.max(
+        0,
+        tops.findLastIndex((t) => t <= 4),
+      );
     }
     i = Math.max(0, Math.min(els.length - 1, i + d));
     setCur(els[i].id);
@@ -363,7 +476,14 @@ function CandidatePage({ data, c }) {
     { keys: 'j', desc: 'next section', hint: true, run: () => hop(1) },
     { keys: 'k', desc: 'previous section', hint: true, run: () => hop(-1) },
     { keys: 'gg', desc: 'first section', run: () => (setCur(null), scrollTo({ top: 0, behavior: smoothScroll() })) },
-    { keys: 'G', desc: 'last section', run: () => (setCur(sections.at(-1)?.id ?? null), scrollTo({ top: document.documentElement.scrollHeight, behavior: smoothScroll() })) },
+    {
+      keys: 'G',
+      desc: 'last section',
+      run: () => (
+        setCur(sections.at(-1)?.id ?? null),
+        scrollTo({ top: document.documentElement.scrollHeight, behavior: smoothScroll() })
+      ),
+    },
     { keys: 'h', desc: 'previous candidate', hint: true, run: () => go(prev) },
     { keys: 'l', desc: 'next candidate', hint: true, run: () => go(next) },
     { keys: 'y', desc: 'mark Yes', hint: true, run: () => review.current.setDecision?.('yes') },
@@ -377,16 +497,23 @@ function CandidatePage({ data, c }) {
   useEffect(() => {
     /** @param {KeyboardEvent} ev */
     const onKey = (ev) => {
-      if (/** @type {HTMLElement} */ (ev.target).matches('input, textarea') || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-      if (ev.key === 'ArrowLeft') go(prev);
-      if (ev.key === 'ArrowRight') go(next);
+      if (/** @type {HTMLElement} */ (ev.target).matches('input, textarea') || ev.metaKey || ev.ctrlKey || ev.altKey) {
+        return;
+      }
+      if (ev.key === 'ArrowLeft') {
+        go(prev);
+      }
+      if (ev.key === 'ArrowRight') {
+        go(next);
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
   /** @param {DoneCandidate | undefined} x @param {string} label */
-  const navLink = (x, label) => (x ? html`<a class="btn" href=${candidateUrl(runId, x.id)}>${label}</a>` : html`<button disabled>${label}</button>`);
+  const navLink = (x, label) =>
+    x ? html`<a class="btn" href=${candidateUrl(runId, x.id)}>${label}</a>` : html`<button disabled>${label}</button>`;
   const e = c.evaluation;
 
   return html`
@@ -402,21 +529,32 @@ function CandidatePage({ data, c }) {
         ${rubric.dealbreakers.length > 0 && html`<${Dealbreakers} c=${c} rubric=${rubric} cur=${cur} />`}
         <${ReviewPanel} c=${c} initial=${data.reviews[c.id]} cur=${cur} api=${review} />
         <div class="grid cols-2">
-          <${Section} id="s-strengths" nav="Strengths" class="strengths" cur=${cur}><h2>💪 Strengths</h2><${Bullets} items=${e.strengths} /><//>
-          <${Section} id="s-weaknesses" nav="Weaknesses" class="weaknesses" cur=${cur}><h2>⚠️ Weaknesses / gaps</h2><${Bullets} items=${e.weaknesses} /><//>
+          <${Section} id="s-strengths" nav="Strengths" class="strengths" cur=${cur}
+            ><h2>💪 Strengths</h2>
+            <${Bullets} items=${e.strengths}
+          /><//>
+          <${Section} id="s-weaknesses" nav="Weaknesses" class="weaknesses" cur=${cur}
+            ><h2>⚠️ Weaknesses / gaps</h2>
+            <${Bullets} items=${e.weaknesses}
+          /><//>
         </div>
         <${Requirements} c=${c} rubric=${rubric} cur=${cur} />
         <${PresentationPanel} c=${c} cur=${cur} />
         <${Section} id="s-questions" nav="Interview questions" cur=${cur}>
           <h2>🎤 Suggested interview questions</h2>
-          <ol>${e.interview_questions.map((q) => html`<li style="margin:6px 0">${q}</li>`)}</ol>
+          <ol>
+            ${e.interview_questions.map((q) => html`<li style="margin:6px 0">${q}</li>`)}
+          </ol>
         <//>
         <${ProfileSections} c=${c} cur=${cur} />
         <div class="small muted">
-          Source file: ${c.file} · Resume: ${pageList(c.resumePages)} · Cover letter: ${c.coverLetterIsResume ? 'same as resume (ignored)' : pageList(c.coverLetterPages)}
+          Source file: ${c.file} · Resume: ${pageList(c.resumePages)} · Cover letter:
+          ${c.coverLetterIsResume ? 'same as resume (ignored)' : pageList(c.coverLetterPages)}
         </div>
       </div>
-      <div class="pdf"><iframe src=${`${pdfUrl}#page=${c.resumePages?.[0] || 1}&view=FitH`} title="Resume PDF"></iframe></div>
+      <div class="pdf">
+        <iframe src=${`${pdfUrl}#page=${c.resumePages?.[0] || 1}&view=FitH`} title="Resume PDF"></iframe>
+      </div>
     </div>
     <${NavRail} sections=${sections} active=${shownActive} />
   `;
@@ -435,18 +573,25 @@ function App() {
   }, []);
   const c = data?.results.candidates.find((x) => x.id === cid);
   useEffect(() => {
-    if (c && isDone(c)) document.title = `${candName(c)} – ResumeSift`;
+    if (c && isDone(c)) {
+      document.title = `${candName(c)} – ResumeSift`;
+    }
   }, [c]);
 
-  const crumbs = [{ label: data?.meta.name || data?.meta.title || 'Analysis', href: runUrl(runId) }, { label: c ? candName(c) : 'Candidate' }];
+  const crumbs = [
+    { label: data?.meta.name || data?.meta.title || 'Analysis', href: runUrl(runId) },
+    { label: c ? candName(c) : 'Candidate' },
+  ];
   return html`
     <${Header} crumbs=${crumbs} />
     <main style="max-width:1600px">
-      ${!data
-        ? html`<div class="empty">Loading…</div>`
-        : c && isDone(c)
-          ? html`<${CandidatePage} data=${data} c=${c} />`
-          : html`<${NotFound} error=${c?.error || 'Candidate not found'} />`}
+      ${
+        !data
+          ? html`<div class="empty">Loading…</div>`
+          : c && isDone(c)
+            ? html`<${CandidatePage} data=${data} c=${c} />`
+            : html`<${NotFound} error=${c?.error || 'Candidate not found'} />`
+      }
     </main>
   `;
 }

@@ -2,7 +2,7 @@
 
 # ResumeSift
 
-*Find the top of the pile, and see why they're there.*
+_Find the top of the pile, and see why they're there._
 
 ResumeSift is a local app that reads a folder of PDF resumes (and cover letters), compares each candidate against the requirements of a position using Azure OpenAI, and ranks them. For every requirement it explains the candidate's strengths and weaknesses, with supporting evidence from their documents, in a web UI.
 

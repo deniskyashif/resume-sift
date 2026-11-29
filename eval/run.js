@@ -51,15 +51,25 @@ if (!isConfigured()) {
  */
 async function pool(items, fn) {
   let i = 0;
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (i < items.length) await fn(items[i++]);
-  }));
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      while (i < items.length) {
+        await fn(items[i++]);
+      }
+    }),
+  );
 }
 
 const jobs = await loadJobs(args.job);
 for (const job of jobs) {
-  const problems = validateLabels(job.labels, job.rubric, job.candidates.map((c) => c.id));
-  if (problems.length) throw new Error(`Invalid labels for ${job.name}:\n  ${problems.join('\n  ')}`);
+  const problems = validateLabels(
+    job.labels,
+    job.rubric,
+    job.candidates.map((c) => c.id),
+  );
+  if (problems.length) {
+    throw new Error(`Invalid labels for ${job.name}:\n  ${problems.join('\n  ')}`);
+  }
 }
 
 const started = Date.now();
@@ -74,7 +84,9 @@ for (const job of jobs) {
   const docs = new Map();
   for (const [id, file] of pdfs) {
     const doc = await pdfToText(file);
-    if (`${doc.text}\n${doc.coverLetter}`.includes(PRIVACY_MARKER)) privacyFails.push({ check: 'privacy', candidate: id, detail: 'questionnaire text in model input' });
+    if (`${doc.text}\n${doc.coverLetter}`.includes(PRIVACY_MARKER)) {
+      privacyFails.push({ check: 'privacy', candidate: id, detail: 'questionnaire text in model input' });
+    }
     docs.set(id, { text: doc.text, coverLetter: doc.coverLetter });
   }
   state[job.name] = { pdfs, docs, repeats: [] };
@@ -92,7 +104,10 @@ for (let r = 1; r <= repeats; r++) {
       try {
         results.set(id, await processFile(file, job.rubric, rubricKey, job.jobPrompt));
       } catch (err) {
-        results.set(id, /** @type {any} */ ({ id, status: 'error', error: err instanceof Error ? err.message : String(err) }));
+        results.set(
+          id,
+          /** @type {any} */ ({ id, status: 'error', error: err instanceof Error ? err.message : String(err) }),
+        );
       }
       process.stdout.write(`\r[repeat ${r}/${repeats}] ${job.name}: ${++done}/${pdfs.size} candidates`);
     });
@@ -128,9 +143,15 @@ for (let r = 1; r <= repeats; r++) {
   }
 }
 
-const perJob = jobs.map((job) => ({ job: job.name, ...scoreJob({ labels: job.labels, repeats: state[job.name].repeats }) }));
+const perJob = jobs.map((job) => ({
+  job: job.name,
+  ...scoreJob({ labels: job.labels, repeats: state[job.name].repeats }),
+}));
 const metrics = summarize(perJob.map((j) => j.tally));
-const hardFails = [...privacyFails, ...perJob.flatMap((j) => j.hardFails.map((f) => ({ ...f, candidate: `${j.job}/${f.candidate}` })))];
+const hardFails = [
+  ...privacyFails,
+  ...perJob.flatMap((j) => j.hardFails.map((f) => ({ ...f, candidate: `${j.job}/${f.candidate}` }))),
+];
 
 /** @type {any} */
 let baseline = null;
@@ -143,25 +164,40 @@ const regressed = baseline ? regressions(metrics, baseline.metrics, Number(args.
 
 console.log('\nMismatches vs labels:');
 for (const j of perJob) {
-  for (const m of j.mismatches) console.log(`  ${j.job}/${m.candidate} ${m.item}: expected ${m.expected}, got ${m.got}${m.note ? `  (${m.note})` : ''}`);
+  for (const m of j.mismatches) {
+    console.log(
+      `  ${j.job}/${m.candidate} ${m.item}: expected ${m.expected}, got ${m.got}${m.note ? `  (${m.note})` : ''}`,
+    );
+  }
 }
-if (!perJob.some((j) => j.mismatches.length)) console.log('  none');
+if (!perJob.some((j) => j.mismatches.length)) {
+  console.log('  none');
+}
 
 console.log('\nMetrics:');
 const rows = Object.entries(metrics).map(([metric, value]) => {
   const base = baseline?.metrics?.[metric];
   const delta = value != null && base != null ? value - base : null;
-  return { metric, value: value ?? 'n/a', baseline: base ?? 'n/a', delta: delta == null ? '' : `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}` };
+  return {
+    metric,
+    value: value ?? 'n/a',
+    baseline: base ?? 'n/a',
+    delta: delta == null ? '' : `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}`,
+  };
 });
 console.table(rows);
 
 if (hardFails.length) {
   console.log('\nHard failures:');
-  for (const f of hardFails) console.log(`  [${f.check}] ${f.candidate}: ${f.detail}`);
+  for (const f of hardFails) {
+    console.log(`  [${f.check}] ${f.candidate}: ${f.detail}`);
+  }
 }
 if (regressed.length) {
   console.log(`\nRegressions (more than ${args.tolerance} points worse than baseline):`);
-  for (const r of regressed) console.log(`  ${r.metric}: ${r.baseline} -> ${r.current}`);
+  for (const r of regressed) {
+    console.log(`  ${r.metric}: ${r.baseline} -> ${r.current}`);
+  }
 }
 
 const result = {
@@ -182,7 +218,9 @@ await writeFile(resultFile, JSON.stringify(result, null, 2));
 console.log(`\nFull results: ${path.relative(process.cwd(), resultFile)}`);
 
 if (args['update-baseline']) {
-  if (args.job) console.warn('Warning: baseline saved from a single job; metrics are not comparable with full runs.');
+  if (args.job) {
+    console.warn('Warning: baseline saved from a single job; metrics are not comparable with full runs.');
+  }
   const { raw, details, ...summary } = result;
   await writeFile(BASELINE, `${JSON.stringify(summary, null, 2)}\n`);
   console.log(`Baseline updated: ${path.relative(process.cwd(), BASELINE)}`);

@@ -4,14 +4,20 @@ import { readFileSync } from 'node:fs';
 
 const TYPES = ['feat', 'fix', 'docs', 'style', 'refactor', 'perf', 'test', 'build', 'ci', 'chore', 'revert'];
 const file = process.argv[2];
-if (!file) { console.error('Usage: node scripts/commit-msg.js <commit-msg-file>'); process.exit(1); }
+if (!file) {
+  console.error('Usage: node scripts/commit-msg.js <commit-msg-file>');
+  process.exit(1);
+}
 
-const subject = readFileSync(file, 'utf8')
-  .split('\n')
-  .find((l) => l.trim() && !l.startsWith('#'))
-  ?.trim() ?? '';
+const subject =
+  readFileSync(file, 'utf8')
+    .split('\n')
+    .find((l) => l.trim() && !l.startsWith('#'))
+    ?.trim() ?? '';
 
-if (/^(Merge|Revert|fixup!|squash!) /.test(subject)) process.exit(0);
+if (/^(Merge|Revert|fixup!|squash!) /.test(subject)) {
+  process.exit(0);
+}
 
 const re = new RegExp(`^(${TYPES.join('|')})(\\([\\w./-]+\\))?!?: \\S.*$`);
 if (!re.test(subject)) {
@@ -26,4 +32,7 @@ Examples:
   feat!: change the config format   (breaking change)`);
   process.exit(1);
 }
-if (subject.length > 100) { console.error('✖ Commit subject is longer than 100 characters.'); process.exit(1); }
+if (subject.length > 100) {
+  console.error('✖ Commit subject is longer than 100 characters.');
+  process.exit(1);
+}

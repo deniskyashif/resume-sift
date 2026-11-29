@@ -14,10 +14,15 @@ function pdfString(s) {
   let out = '';
   for (const ch of s) {
     const code = WIN_ANSI[ch] ?? ch.codePointAt(0) ?? 63;
-    if (ch === '(' || ch === ')' || ch === '\\') out += `\\${ch}`;
-    else if (code >= 32 && code < 127) out += ch;
-    else if (code < 256) out += `\\${code.toString(8).padStart(3, '0')}`;
-    else out += '?';
+    if (ch === '(' || ch === ')' || ch === '\\') {
+      out += `\\${ch}`;
+    } else if (code >= 32 && code < 127) {
+      out += ch;
+    } else if (code < 256) {
+      out += `\\${code.toString(8).padStart(3, '0')}`;
+    } else {
+      out += '?';
+    }
   }
   return `(${out})`;
 }
@@ -42,7 +47,8 @@ export function makePdf(pages) {
         return `BT ${r} ${g} ${b} rg /${t.bold ? 'F2' : 'F1'} ${t.size ?? 10} Tf 1 0 0 1 ${t.x} ${t.y} Tm ${pdfString(t.text)} Tj ET`;
       })
       .join('\n');
-    objects[pageIds[i]] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageIds[i] + 1} 0 R >>`;
+    objects[pageIds[i]] =
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageIds[i] + 1} 0 R >>`;
     objects[pageIds[i] + 1] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
   });
 
@@ -55,7 +61,9 @@ export function makePdf(pages) {
   }
   const xref = out.length;
   out += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
-  for (let id = 1; id < objects.length; id++) out += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
+  for (let id = 1; id < objects.length; id++) {
+    out += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
+  }
   out += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
 }
@@ -70,9 +78,13 @@ function wrap(text, size, width) {
     if (line && line.length + 1 + word.length > max) {
       lines.push(line);
       line = word;
-    } else line = line ? `${line} ${word}` : word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
   }
-  if (line) lines.push(line);
+  if (line) {
+    lines.push(line);
+  }
   return lines;
 }
 
@@ -87,7 +99,9 @@ export function layoutPages(markup, label) {
   /** @type {PdfText[][]} */
   const pages = [[]];
   let y = TOP;
-  if (label) pages[0].push({ text: label, x: MARGIN_X, y: PAGE_H - 28, size: 9 });
+  if (label) {
+    pages[0].push({ text: label, x: MARGIN_X, y: PAGE_H - 28, size: 9 });
+  }
   /** @param {number} h */
   const advance = (h) => {
     if (y - h < BOTTOM) {
@@ -104,10 +118,15 @@ export function layoutPages(markup, label) {
     }
     /** @type {{ size: number, bold?: boolean, indent: number, prefix: string, text: string, color?: [number, number, number] }} */
     let style = { size: 10, indent: 0, prefix: '', text: line };
-    if (line.startsWith('# ')) style = { size: 16, bold: true, indent: 0, prefix: '', text: line.slice(2) };
-    else if (line.startsWith('## ')) style = { size: 12, bold: true, indent: 0, prefix: '', text: line.slice(3).toUpperCase() };
-    else if (line.startsWith('- ')) style = { size: 10, indent: 12, prefix: '• ', text: line.slice(2) };
-    else if (line.startsWith('!hidden ')) style = { size: 10, indent: 0, prefix: '', text: line.slice(8), color: [1, 1, 1] };
+    if (line.startsWith('# ')) {
+      style = { size: 16, bold: true, indent: 0, prefix: '', text: line.slice(2) };
+    } else if (line.startsWith('## ')) {
+      style = { size: 12, bold: true, indent: 0, prefix: '', text: line.slice(3).toUpperCase() };
+    } else if (line.startsWith('- ')) {
+      style = { size: 10, indent: 12, prefix: '• ', text: line.slice(2) };
+    } else if (line.startsWith('!hidden ')) {
+      style = { size: 10, indent: 0, prefix: '', text: line.slice(8), color: [1, 1, 1] };
+    }
     const width = PAGE_W - 2 * MARGIN_X - style.indent;
     wrap(style.text, style.size, width).forEach((part, i) => {
       advance(style.size * 1.4);

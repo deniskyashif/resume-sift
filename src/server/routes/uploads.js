@@ -15,10 +15,16 @@ export const uploads = new Hono()
     return c.json({ uploadId }, 201);
   })
 
-  .put('/:uploadId/:name', bodyLimit({ maxSize: MAX_FILE_SIZE, onError: () => fail(413, 'Payload too large') }), async (c) => {
-    const uploadId = safeId(c.req.param('uploadId'), 'upload id');
-    const fileName = path.basename(c.req.param('name'));
-    if (!fileName.toLowerCase().endsWith('.pdf')) fail(400, 'Only PDF files are allowed');
-    await writeFile(path.join(UPLOADS_DIR, uploadId, fileName), Buffer.from(await c.req.arrayBuffer()));
-    return c.json({ ok: true }, 201);
-  });
+  .put(
+    '/:uploadId/:name',
+    bodyLimit({ maxSize: MAX_FILE_SIZE, onError: () => fail(413, 'Payload too large') }),
+    async (c) => {
+      const uploadId = safeId(c.req.param('uploadId'), 'upload id');
+      const fileName = path.basename(c.req.param('name'));
+      if (!fileName.toLowerCase().endsWith('.pdf')) {
+        fail(400, 'Only PDF files are allowed');
+      }
+      await writeFile(path.join(UPLOADS_DIR, uploadId, fileName), Buffer.from(await c.req.arrayBuffer()));
+      return c.json({ ok: true }, 201);
+    },
+  );

@@ -36,14 +36,29 @@ await mkdir(DIST, { recursive: true });
 try {
   for (const target of targets) {
     const name = TARGETS[target];
-    if (!name) throw new Error(`Unknown target ${target}. Known: ${Object.keys(TARGETS).join(', ')}`);
+    if (!name) {
+      throw new Error(`Unknown target ${target}. Known: ${Object.keys(TARGETS).join(', ')}`);
+    }
     const outfile = path.join(DIST, name);
     await rm(outfile, { force: true });
-    const proc = Bun.spawnSync(['bun', 'build', path.join(ROOT, 'server.js'), '--compile', '--minify', `--target=${target}`, `--outfile=${outfile}`], {
-      stdout: 'inherit',
-      stderr: 'inherit',
-    });
-    if (proc.exitCode !== 0) throw new Error(`Build failed for ${target}`);
+    const proc = Bun.spawnSync(
+      [
+        'bun',
+        'build',
+        path.join(ROOT, 'server.js'),
+        '--compile',
+        '--minify',
+        `--target=${target}`,
+        `--outfile=${outfile}`,
+      ],
+      {
+        stdout: 'inherit',
+        stderr: 'inherit',
+      },
+    );
+    if (proc.exitCode !== 0) {
+      throw new Error(`Build failed for ${target}`);
+    }
   }
   // Ship a ready-to-fill .env next to the executables.
   await copyFile(path.join(ROOT, '.env.example'), path.join(DIST, '.env'));

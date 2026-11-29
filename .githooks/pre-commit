@@ -1,3 +1,4 @@
 #!/bin/sh
-# Runs the unit tests before each commit. Skip once with: git commit --no-verify
-exec npm test --silent
+# Checks formatting and lint, then runs the unit tests before each commit.
+# Skip once with: git commit --no-verify
+npm run format:check --silent && npm run lint --silent && exec npm test --silent

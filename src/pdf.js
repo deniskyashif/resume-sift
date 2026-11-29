@@ -35,10 +35,16 @@ function itemsToText(items) {
   for (const item of items) {
     const y = item.transform?.[5];
     if (lastY !== undefined && y !== undefined && Math.abs(y - lastY) > 2) {
-      if (!text.endsWith('\n')) text += '\n';
-    } else if (text && !/\s$/.test(text) && item.str && !item.str.startsWith(' ')) text += ' ';
+      if (!text.endsWith('\n')) {
+        text += '\n';
+      }
+    } else if (text && !/\s$/.test(text) && item.str && !item.str.startsWith(' ')) {
+      text += ' ';
+    }
     text += item.str;
-    if (item.hasEOL) text += '\n';
+    if (item.hasEOL) {
+      text += '\n';
+    }
     lastY = y;
   }
   return text;
@@ -59,10 +65,14 @@ function toLines(items) {
   /** @type {{ y: number, items: TextItem[] }[]} */
   const rows = [];
   for (const it of items) {
-    if (!it.str.trim()) continue;
+    if (!it.str.trim()) {
+      continue;
+    }
     const y = it.transform[5];
     let row = rows.find((r) => Math.abs(r.y - y) <= 2);
-    if (!row) rows.push((row = { y, items: [] }));
+    if (!row) {
+      rows.push((row = { y, items: [] }));
+    }
     row.items.push(it);
   }
   rows.sort((a, b) => b.y - a.y);
@@ -76,7 +86,11 @@ function toLines(items) {
     return {
       y: r.y,
       x: its[0].transform[4],
-      text: its.map((i) => i.str).join(' ').replace(/\s+/g, ' ').trim(),
+      text: its
+        .map((i) => i.str)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
       size: Math.max(...its.map((i) => i.height || 0)),
       fonts: its.map((i) => i.fontName),
       maxGap,
@@ -90,11 +104,17 @@ async function readPage(page) {
   const content = await page.getTextContent();
   const items = /** @type {TextItem[]} */ (content.items.filter((i) => 'str' in i));
   const headerItems = items.filter((i) => i.str.trim() && i.transform[5] > height - HEADER_BAND);
-  const headerText = headerItems.map((i) => i.str).join(' ').replace(/\s+/g, ' ').trim();
+  const headerText = headerItems
+    .map((i) => i.str)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const label = LABELS.find((l) => l.re.test(headerText))?.section ?? null;
   // Long attachment names can wrap onto a second header line.
   const fileNameItems = label
-    ? items.filter((i) => i.transform[5] > height - HEADER_BAND * 2 && /^\S+\.(docx?|pdf|rtf|odt|txt)$/i.test(i.str.trim()))
+    ? items.filter(
+        (i) => i.transform[5] > height - HEADER_BAND * 2 && /^\S+\.(docx?|pdf|rtf|odt|txt)$/i.test(i.str.trim()),
+      )
     : [];
   const body = label ? items.filter((i) => !headerItems.includes(i) && !fileNameItems.includes(i)) : items;
   let images = 0;
@@ -110,7 +130,9 @@ async function readPage(page) {
 /** @template T @param {T[]} values @returns {T | undefined} */
 const mode = (values) => {
   const counts = new Map();
-  for (const v of values) counts.set(v, (counts.get(v) || 0) + 1);
+  for (const v of values) {
+    counts.set(v, (counts.get(v) || 0) + 1);
+  }
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
 };
 /** @param {number} n */
@@ -131,13 +153,16 @@ const DATE_STYLES = [
 // Objective layout measurements of the resume pages.
 /** @param {Page[]} pages */
 export function layoutSignals(pages) {
-  if (!pages.length) return null;
+  if (!pages.length) {
+    return null;
+  }
   const allLines = pages.flatMap((p) => p.lines);
   const sizes = allLines.map((l) => round(l.size, 0)).filter(Boolean);
   const bodySize = mode(sizes) || 10;
   /** @param {Line} l */
   const isHeading = (l) =>
-    l.size >= bodySize * 1.15 || (/^[A-Z0-9 &/,'()\-]{3,}$/.test(l.text) && words(l.text) <= 5 && /[A-Z]{3}/.test(l.text));
+    l.size >= bodySize * 1.15 ||
+    (/^[A-Z0-9 &/,'()\-]{3,}$/.test(l.text) && words(l.text) <= 5 && /[A-Z]{3}/.test(l.text));
 
   let bullets = 0;
   let bulletWords = 0;
@@ -152,27 +177,45 @@ export function layoutSignals(pages) {
       if (BULLET_RE.test(l.text) && l.text.replace(BULLET_RE, '').length > 0) {
         let n = 1;
         let w = words(l.text) - (/^\s*\S\s/.test(l.text) ? 1 : 0);
-        while (i + n < ls.length && !BULLET_RE.test(ls[i + n].text) && !isHeading(ls[i + n]) && ls[i + n - 1].y - ls[i + n].y < l.size * 2) {
+        while (
+          i + n < ls.length &&
+          !BULLET_RE.test(ls[i + n].text) &&
+          !isHeading(ls[i + n]) &&
+          ls[i + n - 1].y - ls[i + n].y < l.size * 2
+        ) {
           w += words(ls[i + n].text);
           n++;
         }
         bullets++;
         bulletWords += w;
-        if (n > 2) longBullets++;
+        if (n > 2) {
+          longBullets++;
+        }
         i += n;
         continue;
       }
       if (!isHeading(l)) {
         let n = 1;
-        while (i + n < ls.length && !BULLET_RE.test(ls[i + n].text) && !isHeading(ls[i + n]) && ls[i + n - 1].y - ls[i + n].y < l.size * 2) n++;
-        if (n >= 5) longParagraphs++;
+        while (
+          i + n < ls.length &&
+          !BULLET_RE.test(ls[i + n].text) &&
+          !isHeading(ls[i + n]) &&
+          ls[i + n - 1].y - ls[i + n].y < l.size * 2
+        ) {
+          n++;
+        }
+        if (n >= 5) {
+          longParagraphs++;
+        }
         i += n;
         continue;
       }
       i++;
     }
     const wide = ls.filter((l) => l.maxGap > p.width * 0.18).length;
-    if (ls.length > 10 && wide / ls.length > 0.45) multiColumnPages++;
+    if (ls.length > 10 && wide / ls.length > 0.45) {
+      multiColumnPages++;
+    }
   }
 
   const last = pages[pages.length - 1];
@@ -221,7 +264,9 @@ export async function pdfToText(filePath) {
   /** @type {Page[]} */
   const pages = [];
   try {
-    for (let i = 1; i <= doc.numPages; i++) pages.push({ n: i, ...(await readPage(await doc.getPage(i))) });
+    for (let i = 1; i <= doc.numPages; i++) {
+      pages.push({ n: i, ...(await readPage(await doc.getPage(i))) });
+    }
   } finally {
     await task.destroy();
   }
@@ -229,7 +274,9 @@ export async function pdfToText(filePath) {
   /** @type {Label | 'other'} */
   let current = 'other';
   for (const p of pages) {
-    if (p.label) current = p.label;
+    if (p.label) {
+      current = p.label;
+    }
     p.section = current;
   }
   /** @param {Label} s */
@@ -255,7 +302,9 @@ export async function pdfToText(filePath) {
   /** @param {string} s */
   const norm = (s) => s.replace(/\W+/g, '').toLowerCase().slice(0, 600);
   const coverLetterIsResume = Boolean(coverLetter) && norm(coverLetter) === norm(text);
-  if (coverLetterIsResume) coverLetter = '';
+  if (coverLetterIsResume) {
+    coverLetter = '';
+  }
   return {
     text,
     coverLetter,

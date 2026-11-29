@@ -35,7 +35,13 @@ export const SETTINGS = {
   apiVersion: { env: 'AZURE_OPENAI_API_VERSION', type: 'text', default: DEFAULT_API_VERSION },
   concurrency: { env: 'CONCURRENCY', type: 'int', min: 1, max: 64, default: String(DEFAULT_CONCURRENCY) },
   rerankTop: { env: 'RERANK_TOP', type: 'int', min: 0, max: 50, default: String(DEFAULT_RERANK_TOP) },
-  presentationWeight: { env: 'PRESENTATION_WEIGHT', type: 'number', min: 0, max: 1, default: String(DEFAULT_PRESENTATION_WEIGHT) },
+  presentationWeight: {
+    env: 'PRESENTATION_WEIGHT',
+    type: 'number',
+    min: 0,
+    max: 1,
+    default: String(DEFAULT_PRESENTATION_WEIGHT),
+  },
 };
 
 /**
@@ -48,9 +54,13 @@ export function readSettings() {
   /** @type {string[]} */
   const locked = [];
   for (const [name, def] of Object.entries(SETTINGS)) {
-    if (isEnvLocked(def.env)) locked.push(name);
+    if (isEnvLocked(def.env)) {
+      locked.push(name);
+    }
     // The .env template ships with placeholders like https://<your-resource>.openai.azure.com
-    if (def.type !== 'secret') values[name] = (process.env[def.env] || def.default || '').replace(/.*<[^>]*>.*/, '');
+    if (def.type !== 'secret') {
+      values[name] = (process.env[def.env] || def.default || '').replace(/.*<[^>]*>.*/, '');
+    }
   }
   const key = process.env.AZURE_OPENAI_API_KEY || '';
   return { values, hasKey: Boolean(key), keyHint: key.length > 8 ? key.slice(-4) : '', locked };
@@ -67,19 +77,36 @@ export function validateSettings(input) {
   const out = {};
   for (const [name, def] of Object.entries(SETTINGS)) {
     const raw = input[name];
-    if (raw === undefined || raw === null) continue;
+    if (raw === undefined || raw === null) {
+      continue;
+    }
     const value = String(raw).trim();
-    if (/[\r\n"]/.test(value)) throw new Error(`${name} contains invalid characters`);
-    if (def.type === 'secret' && !value) continue;
+    if (/[\r\n"]/.test(value)) {
+      throw new Error(`${name} contains invalid characters`);
+    }
+    if (def.type === 'secret' && !value) {
+      continue;
+    }
     if (!value) {
-      if (def.required) throw new Error(`${name} is required`);
-      if (def.default) out[def.env] = def.default;
+      if (def.required) {
+        throw new Error(`${name} is required`);
+      }
+      if (def.default) {
+        out[def.env] = def.default;
+      }
       continue;
     }
     if (def.type === 'int' || def.type === 'number') {
       const n = Number(value);
-      if (!Number.isFinite(n) || (def.type === 'int' && !Number.isInteger(n)) || n < (def.min ?? -Infinity) || n > (def.max ?? Infinity)) {
-        throw new Error(`${name} must be ${def.type === 'int' ? 'a whole number' : 'a number'} between ${def.min} and ${def.max}`);
+      if (
+        !Number.isFinite(n) ||
+        (def.type === 'int' && !Number.isInteger(n)) ||
+        n < (def.min ?? -Infinity) ||
+        n > (def.max ?? Infinity)
+      ) {
+        throw new Error(
+          `${name} must be ${def.type === 'int' ? 'a whole number' : 'a number'} between ${def.min} and ${def.max}`,
+        );
       }
     }
     if (name === 'endpoint') {
@@ -90,10 +117,14 @@ export function validateSettings(input) {
       } catch {
         throw new Error('Endpoint must be a URL, e.g. https://my-resource.openai.azure.com');
       }
-      if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') throw new Error('Endpoint must use https');
+      if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
+        throw new Error('Endpoint must use https');
+      }
     }
     if (isEnvLocked(def.env)) {
-      if (value !== process.env[def.env]) throw new Error(`${def.env} is set by an environment variable and can't be changed here`);
+      if (value !== process.env[def.env]) {
+        throw new Error(`${def.env} is set by an environment variable and can't be changed here`);
+      }
       continue;
     }
     out[def.env] = value;

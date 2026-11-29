@@ -71,7 +71,9 @@ describe('segmentation of a labelled application export', () => {
 
   test('never includes the questionnaire, cover sheet or structured resume', () => {
     const sent = `${doc.text}\n${doc.coverLetter}`;
-    for (const s of [...SECRETS, 'Question 9', 'Application #4711', 'Form field']) assert.ok(!sent.includes(s), `leaked: ${s}`);
+    for (const s of [...SECRETS, 'Question 9', 'Application #4711', 'Form field']) {
+      assert.ok(!sent.includes(s), `leaked: ${s}`);
+    }
   });
 });
 
@@ -84,7 +86,9 @@ describe('segmentation fallbacks', () => {
     assert.equal(doc.segmentation, 'resume_in_cover_letter');
     assert.match(doc.text, /Designed a Go payments service/);
     assert.equal(doc.coverLetter, '');
-    for (const s of SECRETS.slice(0, 3)) assert.ok(!doc.text.includes(s));
+    for (const s of SECRETS.slice(0, 3)) {
+      assert.ok(!doc.text.includes(s));
+    }
   });
 
   test('an unlabelled PDF is treated entirely as the resume', async () => {
@@ -116,7 +120,10 @@ describe('segmentation fallbacks', () => {
 
 describe('layout signals', () => {
   test('measures the resume pages', async () => {
-    const doc = await pdf('layout', [{ label: 'Resume/CV: cv.pdf', markup: RESUME }, { label: 'Cover Letter', markup: COVER }]);
+    const doc = await pdf('layout', [
+      { label: 'Resume/CV: cv.pdf', markup: RESUME },
+      { label: 'Cover Letter', markup: COVER },
+    ]);
     const l = /** @type {NonNullable<typeof doc.layout>} */ (doc.layout);
     assert.equal(l.pages, 1);
     assert.equal(l.bullets, 3);
@@ -128,7 +135,8 @@ describe('layout signals', () => {
   });
 
   test('flags walls of text and long bullets', async () => {
-    const long = 'This sentence keeps going to describe many responsibilities in detail without any clear outcome or metric at all.';
+    const long =
+      'This sentence keeps going to describe many responsibilities in detail without any clear outcome or metric at all.';
     const doc = await pdf('dense', [
       {
         label: 'Resume/CV: cv.pdf',

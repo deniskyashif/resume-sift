@@ -36,7 +36,9 @@ const SAFE_ID = /^[\w-]+$/;
  * @param {string} [what]
  */
 export function safeId(id, what = 'id') {
-  if (!SAFE_ID.test(id)) fail(400, `Bad ${what}`);
+  if (!SAFE_ID.test(id)) {
+    fail(400, `Bad ${what}`);
+  }
   return id;
 }
 

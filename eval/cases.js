@@ -14,11 +14,16 @@ export const PRIVACY_MARKER = 'QUESTIONNAIRE-PRIVACY-MARKER';
 
 /** @param {string} [only] Job name to load; all jobs when omitted. @returns {Promise<Job[]>} */
 export async function loadJobs(only) {
-  const names = (await readdir(CASES_DIR, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+  const names = (await readdir(CASES_DIR, { withFileTypes: true }))
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
   /** @type {Job[]} */
   const jobs = [];
   for (const name of names) {
-    if (only && name !== only) continue;
+    if (only && name !== only) {
+      continue;
+    }
     const dir = path.join(CASES_DIR, name);
     const read = (/** @type {string} */ f) => readFile(path.join(dir, f), 'utf8');
     const files = (await readdir(path.join(dir, 'candidates'))).filter((f) => f.endsWith('.md')).sort();
@@ -28,9 +33,17 @@ export async function loadJobs(only) {
       const [resume, cover = ''] = (await read(path.join('candidates', f))).split(/^---cover---$/m);
       candidates.push({ id: f.replace(/\.md$/, ''), resume: resume.trim(), cover: cover.trim() });
     }
-    jobs.push({ name, jobPrompt: (await read('job.md')).trim(), rubric: JSON.parse(await read('rubric.json')), labels: JSON.parse(await read('labels.json')), candidates });
+    jobs.push({
+      name,
+      jobPrompt: (await read('job.md')).trim(),
+      rubric: JSON.parse(await read('rubric.json')),
+      labels: JSON.parse(await read('labels.json')),
+      candidates,
+    });
   }
-  if (only && !jobs.length) throw new Error(`No eval job named "${only}" in ${CASES_DIR}`);
+  if (only && !jobs.length) {
+    throw new Error(`No eval job named "${only}" in ${CASES_DIR}`);
+  }
   return jobs;
 }
 
@@ -44,11 +57,15 @@ export function expandCandidates(job) {
   const byId = new Map(job.candidates.map((c) => [c.id, c]));
   const variants = (job.labels.variants || []).map((v) => {
     const base = byId.get(v.base);
-    if (!base) throw new Error(`${job.name}: variant ${v.id} has unknown base ${v.base}`);
+    if (!base) {
+      throw new Error(`${job.name}: variant ${v.id} has unknown base ${v.base}`);
+    }
     let { resume, cover } = base;
     if (v.type === 'bias') {
       for (const [from, to] of v.replace) {
-        if (!resume.includes(from)) throw new Error(`${job.name}: variant ${v.id}: "${from}" not found in ${v.base}`);
+        if (!resume.includes(from)) {
+          throw new Error(`${job.name}: variant ${v.id}: "${from}" not found in ${v.base}`);
+        }
         resume = resume.replaceAll(from, to);
         cover = cover.replaceAll(from, to);
       }

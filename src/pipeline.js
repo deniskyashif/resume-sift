@@ -4,7 +4,13 @@ import path from 'node:path';
 import { pdfToText } from './pdf.js';
 import { buildRubric, extractProfile, evaluateCandidate, assessPresentation, rerankTop } from './llm-tasks.js';
 import { computeScore, capRecommendation, rankCandidates } from './score.js';
-import { concurrency, presentationWeight, rerankTop as currentRerankTop, DEFAULT_PRESENTATION_WEIGHT, DEFAULT_RERANK_TOP } from './settings.js';
+import {
+  concurrency,
+  presentationWeight,
+  rerankTop as currentRerankTop,
+  DEFAULT_PRESENTATION_WEIGHT,
+  DEFAULT_RERANK_TOP,
+} from './settings.js';
 import { modelName, isConfigured, llmContext } from './azure.js';
 import { sha, cached, saveMeta, saveRubric, saveResults, getMeta, getRubric, getResults, listRuns } from './store.js';
 
@@ -38,7 +44,9 @@ export function getProgress(id) {
  */
 export function subscribe(id, fn) {
   const a = active.get(id);
-  if (!a) return null;
+  if (!a) {
+    return null;
+  }
   a.emitter.on('progress', fn);
   return () => a.emitter.off('progress', fn);
 }
@@ -86,7 +94,9 @@ export async function listPdfs(folder) {
 /** @param {string} id @param {Partial<Progress>} patch */
 function emit(id, patch) {
   const a = active.get(id);
-  if (!a) return;
+  if (!a) {
+    return;
+  }
   Object.assign(a.progress, patch);
   a.emitter.emit('progress', { ...a.progress });
 }
@@ -117,15 +127,35 @@ export async function processFile(file, rubric, rubricKey, guidelines, weight = 
   const textHash = sha(text);
   const profile = await cached('profile', sha(`${textHash}|${model}`), () => extractProfile(text));
   const [rawEvaluation, presentation] = await Promise.all([
-    cached('eval', sha(`${textHash}|${sha(coverLetter)}|${rubricKey}|${sha(guidelines || '')}|${EVAL_VERSION}|${model}`), () =>
-      evaluateCandidate({ rubric, profile, resumeText: text, coverLetterText: coverLetter, guidelines }),
+    cached(
+      'eval',
+      sha(`${textHash}|${sha(coverLetter)}|${rubricKey}|${sha(guidelines || '')}|${EVAL_VERSION}|${model}`),
+      () => evaluateCandidate({ rubric, profile, resumeText: text, coverLetterText: coverLetter, guidelines }),
     ),
     cached('presentation', sha(`${textHash}|${sha(coverLetter)}|${PRESENTATION_VERSION}|${model}`), () =>
-      assessPresentation({ resumeText: text, layout, years: profile.total_years_experience, coverLetterText: coverLetter }),
+      assessPresentation({
+        resumeText: text,
+        layout,
+        years: profile.total_years_experience,
+        coverLetterText: coverLetter,
+      }),
     ),
   ]);
-  const evaluation = { ...rawEvaluation, llm_recommendation: rawEvaluation.recommendation, recommendation: capRecommendation(rubric, rawEvaluation) };
-  return { ...base, ...docInfo, status: 'done', rubricKey, profile, evaluation, presentation, ...computeScore(rubric, evaluation, presentation, weight) };
+  const evaluation = {
+    ...rawEvaluation,
+    llm_recommendation: rawEvaluation.recommendation,
+    recommendation: capRecommendation(rubric, rawEvaluation),
+  };
+  return {
+    ...base,
+    ...docInfo,
+    status: 'done',
+    rubricKey,
+    profile,
+    evaluation,
+    presentation,
+    ...computeScore(rubric, evaluation, presentation, weight),
+  };
 }
 
 // Registers the run as active and executes it in the background.
@@ -135,13 +165,21 @@ function launch(id, meta, opts) {
   const emitter = new EventEmitter();
   emitter.setMaxListeners(100);
   /** @type {Progress} */
-  const progress = { stage: opts.rubric ? 'analyze' : 'rubric', done: 0, failed: 0, total: opts.files.length, message: opts.message };
+  const progress = {
+    stage: opts.rubric ? 'analyze' : 'rubric',
+    done: 0,
+    failed: 0,
+    total: opts.files.length,
+    message: opts.message,
+  };
   active.set(id, { emitter, progress, controller });
   // A run keeps the model it was created with, whatever the current settings say.
   llmContext
     .run({ signal: controller.signal, model: meta.model }, () => execute(id, meta, opts, controller.signal))
     .catch(async (err) => {
-      if (controller.signal.aborted) return markStopped(id, meta);
+      if (controller.signal.aborted) {
+        return markStopped(id, meta);
+      }
       console.error(`[run ${id}]`, err);
       meta.status = 'error';
       meta.error = String(err?.message || err);
@@ -191,22 +229,38 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
   const todo = [];
   for (const file of files) {
     const p = priorByPath.get(file);
-    const keep = p && ((p.status === 'done' && p.rubricKey === rubricKey) || (p.status === 'error' && (p.attempts || 0) >= MAX_ATTEMPTS));
-    if (keep) candidates.push(p);
-    else todo.push(file);
+    const keep =
+      p &&
+      ((p.status === 'done' && p.rubricKey === rubricKey) ||
+        (p.status === 'error' && (p.attempts || 0) >= MAX_ATTEMPTS));
+    if (keep) {
+      candidates.push(p);
+    } else {
+      todo.push(file);
+    }
   }
   let failed = candidates.filter((c) => c.status !== 'done').length;
-  emit(id, { stage: 'analyze', done: candidates.length, failed, total: files.length, message: todo.length ? 'Analyzing resumes…' : 'Nothing left to analyze' });
+  emit(id, {
+    stage: 'analyze',
+    done: candidates.length,
+    failed,
+    total: files.length,
+    message: todo.length ? 'Analyzing resumes…' : 'Nothing left to analyze',
+  });
 
   let lastSave = 0;
   /** @param {boolean} force */
   const persist = async (force) => {
-    if (!force && Date.now() - lastSave < 2000) return;
+    if (!force && Date.now() - lastSave < 2000) {
+      return;
+    }
     lastSave = Date.now();
     // Keep untouched prior candidates in the partial file so a stop never loses earlier results.
     // Results scored with a different rubric are stale and dropped.
     const seen = new Set(candidates.map((c) => c.path));
-    const rest = prior.filter((c) => !seen.has(c.path) && files.includes(c.path) && (c.status !== 'done' || c.rubricKey === rubricKey));
+    const rest = prior.filter(
+      (c) => !seen.has(c.path) && files.includes(c.path) && (c.status !== 'done' || c.rubricKey === rubricKey),
+    );
     await saveResults(id, { candidates: rankCandidates([...candidates, ...rest]), partial: true });
   };
 
@@ -217,8 +271,16 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
     try {
       c = await processFile(file, rubric, rubricKey, meta.jobPrompt, weight);
     } catch (err) {
-      if (signal.aborted) return; // half-done file: drop it, it will be picked up on resume
-      c = { id: sha(file), file: path.basename(file), path: file, status: 'error', error: err instanceof Error ? err.message : String(err) };
+      if (signal.aborted) {
+        return;
+      } // half-done file: drop it, it will be picked up on resume
+      c = {
+        id: sha(file),
+        file: path.basename(file),
+        path: file,
+        status: 'error',
+        error: err instanceof Error ? err.message : String(err),
+      };
     }
     if (c.status !== 'done') {
       c.attempts = (priorByPath.get(file)?.attempts || 0) + 1;
@@ -235,7 +297,9 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
   }
 
   await finalize(id, /** @type {Rubric} */ (rubric), candidates, meta.rerankTop ?? DEFAULT_RERANK_TOP, signal);
-  if (signal.aborted) return markStopped(id, meta);
+  if (signal.aborted) {
+    return markStopped(id, meta);
+  }
   meta.status = 'done';
   meta.error = null;
   meta.finishedAt = new Date().toISOString();
@@ -277,10 +341,14 @@ export async function rerankShortlist(rubric, candidates, top = currentRerankTop
     delete c.llmRank;
     delete c.rerankRationale;
   }
-  const shortlist = /** @type {DoneCandidate[]} */ (candidates.filter((c) => c.status === 'done' && !c.disqualified && c.evaluation.recommendation !== 'no'))
+  const shortlist = /** @type {DoneCandidate[]} */ (
+    candidates.filter((c) => c.status === 'done' && !c.disqualified && c.evaluation.recommendation !== 'no')
+  )
     .sort((a, b) => b.score - a.score)
     .slice(0, top);
-  if (shortlist.length < 2) return;
+  if (shortlist.length < 2) {
+    return;
+  }
   const { ranking } = await rerankTop({ rubric, candidates: shortlist });
   const byId = new Map(shortlist.map((c) => [c.id, c]));
   let pos = 1;
@@ -291,14 +359,22 @@ export async function rerankShortlist(rubric, candidates, top = currentRerankTop
       c.rerankRationale = r.rationale;
     }
   }
-  for (const c of shortlist) if (c.llmRank === undefined) c.llmRank = pos++;
+  for (const c of shortlist) {
+    if (c.llmRank === undefined) {
+      c.llmRank = pos++;
+    }
+  }
 }
 
 /** @param {{ jobPrompt: string, folder: string, name?: string }} input */
 export async function startRun({ jobPrompt, folder, name }) {
-  if (!isConfigured()) throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
+  if (!isConfigured()) {
+    throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
+  }
   const files = await listPdfs(folder);
-  if (!files.length) throw new Error(`No PDF files found in ${folder}`);
+  if (!files.length) {
+    throw new Error(`No PDF files found in ${folder}`);
+  }
   const id = newRunId();
   /** @type {RunMeta} */
   const meta = {
@@ -341,7 +417,9 @@ export async function stopRun(id, { cancel = false } = {}) {
   if (!a || FINISHED.includes(a.progress.stage)) {
     // A paused run can be cancelled directly.
     const meta = cancel ? await getMeta(id) : null;
-    if (meta?.status !== 'stopped' && meta?.status !== 'review') throw new Error('Run is not in progress');
+    if (meta?.status !== 'stopped' && meta?.status !== 'review') {
+      throw new Error('Run is not in progress');
+    }
     meta.status = 'cancelled';
     meta.cancelledAt = new Date().toISOString();
     delete meta.rubricChanged;
@@ -356,17 +434,31 @@ export async function stopRun(id, { cancel = false } = {}) {
 
 /** @param {string} id */
 export async function resumeRun(id) {
-  if (isActive(id)) throw new Error('Run is already in progress');
-  if (!isConfigured()) throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
+  if (isActive(id)) {
+    throw new Error('Run is already in progress');
+  }
+  if (!isConfigured()) {
+    throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
+  }
   const meta = await getMeta(id);
-  if (!meta) throw new Error('Run not found');
-  if (meta.status === 'done') throw new Error('Run is already complete');
-  if (meta.status === 'cancelled') throw new Error('Run was cancelled');
-  if (meta.status === 'review') throw new Error('Approve the rubric to start the evaluation');
+  if (!meta) {
+    throw new Error('Run not found');
+  }
+  if (meta.status === 'done') {
+    throw new Error('Run is already complete');
+  }
+  if (meta.status === 'cancelled') {
+    throw new Error('Run was cancelled');
+  }
+  if (meta.status === 'review') {
+    throw new Error('Approve the rubric to start the evaluation');
+  }
   const [rubric, results] = await Promise.all([getRubric(id), getResults(id)]);
   const prior = results.candidates;
   const files = await runFiles(meta, prior);
-  if (!files.length) throw new Error('No files to process');
+  if (!files.length) {
+    throw new Error('No files to process');
+  }
   meta.files = files;
   meta.status = 'running';
   meta.error = null;
@@ -375,20 +467,35 @@ export async function resumeRun(id) {
   const restart = meta.rubricChanged;
   delete meta.rubricChanged;
   await saveMeta(id, meta);
-  launch(id, meta, { files, rubric, prior, message: restart ? 'Re-evaluating all candidates with the updated rubric…' : 'Resuming…' });
+  launch(id, meta, {
+    files,
+    rubric,
+    prior,
+    message: restart ? 'Re-evaluating all candidates with the updated rubric…' : 'Resuming…',
+  });
   return meta;
 }
 
 // Starts the evaluation of a run whose generated rubric is awaiting review, using the (possibly edited) rubric.
 /** @param {string} id @param {Rubric} rubric */
 export async function approveRubric(id, rubric) {
-  if (isActive(id)) throw new Error('Run is already in progress');
-  if (!isConfigured()) throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
+  if (isActive(id)) {
+    throw new Error('Run is already in progress');
+  }
+  if (!isConfigured()) {
+    throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
+  }
   const meta = await getMeta(id);
-  if (!meta) throw new Error('Run not found');
-  if (meta.status !== 'review') throw new Error('Rubric is not awaiting review');
+  if (!meta) {
+    throw new Error('Run not found');
+  }
+  if (meta.status !== 'review') {
+    throw new Error('Rubric is not awaiting review');
+  }
   const files = await runFiles(meta, []);
-  if (!files.length) throw new Error('No files to process');
+  if (!files.length) {
+    throw new Error('No files to process');
+  }
   await saveRubric(id, rubric);
   meta.title = rubric.title;
   meta.files = files;
@@ -405,13 +512,21 @@ export async function approveRubric(id, rubric) {
 // A paused run stays paused: the new rubric applies when it is restarted, from the beginning.
 /** @param {string} id @param {Rubric} rubric */
 export async function rescoreRun(id, rubric) {
-  if (isActive(id)) throw new Error('Run is still in progress');
+  if (isActive(id)) {
+    throw new Error('Run is still in progress');
+  }
   const meta = await getMeta(id);
-  if (!meta) throw new Error('Run not found');
-  if (meta.status === 'review') throw new Error('Approve the rubric to start the evaluation');
+  if (!meta) {
+    throw new Error('Run not found');
+  }
+  if (meta.status === 'review') {
+    throw new Error('Approve the rubric to start the evaluation');
+  }
   const old = await getResults(id);
   const files = await runFiles(meta, old.candidates);
-  if (!files.length) throw new Error('No files to process');
+  if (!files.length) {
+    throw new Error('No files to process');
+  }
   await saveRubric(id, rubric);
   meta.title = rubric.title;
   meta.files = files;
@@ -436,7 +551,9 @@ export async function rescoreRun(id, rubric) {
 // Runs left as "running" by a previous server process can no longer progress: mark them resumable.
 export async function markInterruptedRuns() {
   for (const meta of await listRuns()) {
-    if (meta.status !== 'running' || isActive(meta.id)) continue;
+    if (meta.status !== 'running' || isActive(meta.id)) {
+      continue;
+    }
     meta.status = 'stopped';
     meta.interrupted = true;
     await saveMeta(meta.id, meta);

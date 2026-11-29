@@ -1,5 +1,18 @@
 import { html, render, useCallback, useEffect, useMemo, useRef, useState } from './lib/html.js';
-import { api, qs, errorMessage, Header, ScoreBar, RecBadge, ReviewBadge, Histogram, candName, isDone, fmtDate, candidateUrl } from './common.js';
+import {
+  api,
+  qs,
+  errorMessage,
+  Header,
+  ScoreBar,
+  RecBadge,
+  ReviewBadge,
+  Histogram,
+  candName,
+  isDone,
+  fmtDate,
+  candidateUrl,
+} from './common.js';
 import { useKeys, useRowCursor, focusInput, pageScroll } from './keys.js';
 
 /** @typedef {import('../../src/types.js').RunDetails} RunDetails */
@@ -19,7 +32,16 @@ const TABS = [
   { key: 'rubric', label: 'Rubric' },
   { key: 'job', label: 'Job description' },
 ];
-const STAGES = { rubric: 'Building rubric', review: 'Review rubric', analyze: 'Analyzing resumes', rerank: 'Comparing top candidates', done: 'Complete', error: 'Failed', stopped: 'Paused', cancelled: 'Cancelled' };
+const STAGES = {
+  rubric: 'Building rubric',
+  review: 'Review rubric',
+  analyze: 'Analyzing resumes',
+  rerank: 'Comparing top candidates',
+  done: 'Complete',
+  error: 'Failed',
+  stopped: 'Paused',
+  cancelled: 'Cancelled',
+};
 const FINISHED = ['done', 'error', 'stopped', 'cancelled', 'review'];
 
 // ---------- Data ----------
@@ -48,13 +70,18 @@ function useRun() {
     source.onmessage = async (e) => {
       /** @type {Progress} */
       const p = JSON.parse(e.data);
-      if (p.stage === 'idle') return source.close();
+      if (p.stage === 'idle') {
+        return source.close();
+      }
       setLive(p);
       if (FINISHED.includes(p.stage)) {
         source.close();
         await load();
-        if (p.stage === 'done' || p.stage === 'error') setTimeout(() => setLive(null), 2500);
-        else setLive(null);
+        if (p.stage === 'done' || p.stage === 'error') {
+          setTimeout(() => setLive(null), 2500);
+        } else {
+          setLive(null);
+        }
       } else if (Date.now() - lastReload > 4000) {
         lastReload = Date.now();
         load();
@@ -89,13 +116,19 @@ const TOGGLE = {
   cancelling: { label: 'Cancelling…', title: 'Cancelling the run', cls: 'is-busy', disabled: true, dot: true },
   starting: { label: 'Starting…', title: 'Starting analysis', cls: 'is-busy', disabled: true, dot: true },
   stopped: { label: '▶ Resume', title: 'Analysis is paused — click to resume (r)', cls: 'primary' },
-  restart: { label: '↻ Restart', title: 'Rubric changed — re-evaluate all candidates from the beginning (r)', cls: 'primary' },
+  restart: {
+    label: '↻ Restart',
+    title: 'Rubric changed — re-evaluate all candidates from the beginning (r)',
+    cls: 'primary',
+  },
 };
 
 /** @param {{ state: ToggleState | null, onClick: () => void }} props */
 function RunToggle({ state, onClick }) {
   const s = state && TOGGLE[state];
-  if (!s) return null;
+  if (!s) {
+    return null;
+  }
   return html`<button id="run-toggle" class=${s.cls} disabled=${!!s.disabled} title=${s.title} onClick=${onClick}>
     ${s.dot && html`<span class="dot"></span>`}${s.label}
   </button>`;
@@ -109,7 +142,8 @@ function ProgressPanel({ data, live }) {
     stage = STAGES.review;
     count = `0/${meta.total}`;
     pct = 0;
-    msg = 'Check the generated rubric against the job description, edit it if needed, then approve it to start evaluating resumes.';
+    msg =
+      'Check the generated rubric against the job description, edit it if needed, then approve it to start evaluating resumes.';
   } else if (meta.status === 'stopped' || meta.status === 'cancelled') {
     const done = results.candidates.filter(isDone).length;
     stage = meta.status === 'cancelled' ? 'Cancelled' : meta.interrupted ? 'Paused (server restarted)' : 'Paused';
@@ -123,7 +157,9 @@ function ProgressPanel({ data, live }) {
           : 'Resume to analyze the remaining resumes. Finished ones are kept. Editing the rubric will restart evaluation from the beginning.';
   } else {
     const p = live || (meta.status === 'running' ? data.progress : null);
-    if (!p || p.stage === 'idle') return null;
+    if (!p || p.stage === 'idle') {
+      return null;
+    }
     stage = STAGES[p.stage] || p.stage;
     count = `${p.done}/${p.total}${p.failed ? ` · ${p.failed} failed` : ''}`;
     pct = p.stage === 'done' ? 100 : (p.done / p.total) * (p.stage === 'rerank' ? 100 : 95);
@@ -193,15 +229,38 @@ const SORTERS = {
 function filterCandidates(candidates, reviews, f) {
   const q = f.q.trim().toLowerCase();
   return candidates.filter((c) => {
-    if (!isDone(c)) return f.showErrors;
-    if (f.hideDq && c.disqualified) return false;
-    if (c.score < f.min) return false;
-    if (f.review && !f.review.split(',').includes(reviews[c.id]?.decision || 'none')) return false;
-    if (f.rec && REC_ORDER[c.evaluation.recommendation] > REC_ORDER[f.rec]) return false;
+    if (!isDone(c)) {
+      return f.showErrors;
+    }
+    if (f.hideDq && c.disqualified) {
+      return false;
+    }
+    if (c.score < f.min) {
+      return false;
+    }
+    if (f.review && !f.review.split(',').includes(reviews[c.id]?.decision || 'none')) {
+      return false;
+    }
+    if (f.rec && REC_ORDER[c.evaluation.recommendation] > REC_ORDER[f.rec]) {
+      return false;
+    }
     if (q) {
       const p = c.profile;
-      const hay = [candName(c), p.headline, p.current_role, p.current_company, p.location, ...p.skills, c.file, reviews[c.id]?.notes || ''].join(' ').toLowerCase();
-      if (!q.split(/\s+/).every((t) => hay.includes(t))) return false;
+      const hay = [
+        candName(c),
+        p.headline,
+        p.current_role,
+        p.current_company,
+        p.location,
+        ...p.skills,
+        c.file,
+        reviews[c.id]?.notes || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!q.split(/\s+/).every((t) => hay.includes(t))) {
+        return false;
+      }
     }
     return true;
   });
@@ -210,10 +269,29 @@ function filterCandidates(candidates, reviews, f) {
 /** @param {{ filters: Filters, setFilters: (f: Filters) => void, searchRef: any }} props */
 function FilterBar({ filters, setFilters, searchRef }) {
   /** @param {keyof Filters} key @param {(el: HTMLInputElement) => any} [get] */
-  const bind = (key, get = (el) => el.value) => (/** @type {Event} */ e) => setFilters({ ...filters, [key]: get(/** @type {HTMLInputElement} */ (e.currentTarget)) });
+  const bind =
+    (key, get = (el) => el.value) =>
+    (/** @type {Event} */ e) =>
+      setFilters({ ...filters, [key]: get(/** @type {HTMLInputElement} */ (e.currentTarget)) });
   return html`
-    <input type="search" ref=${searchRef} placeholder="Search name, role, skills…" style="max-width:320px" value=${filters.q} onInput=${bind('q')} />
-    <label class="check">Min score <input type="number" min="0" max="100" style="width:72px" value=${filters.min} onInput=${bind('min', (el) => Number(el.value) || 0)} /></label>
+    <input
+      type="search"
+      ref=${searchRef}
+      placeholder="Search name, role, skills…"
+      style="max-width:320px"
+      value=${filters.q}
+      onInput=${bind('q')}
+    />
+    <label class="check"
+      >Min score
+      <input
+        type="number"
+        min="0"
+        max="100"
+        style="width:72px"
+        value=${filters.min}
+        onInput=${bind('min', (el) => Number(el.value) || 0)}
+    /></label>
     <select style="width:auto" value=${filters.rec} onInput=${bind('rec')}>
       <option value="">All recommendations</option>
       <option value="strong_yes">Strong yes</option>
@@ -228,38 +306,70 @@ function FilterBar({ filters, setFilters, searchRef }) {
       <option value="yes,maybe">My review: Yes + Maybe</option>
       <option value="none">Not reviewed yet</option>
     </select>
-    <label class="check"><input type="checkbox" checked=${filters.hideDq} onInput=${bind('hideDq', (el) => el.checked)} /> Hide disqualified</label>
-    <label class="check"><input type="checkbox" checked=${filters.showErrors} onInput=${bind('showErrors', (el) => el.checked)} /> Show failed</label>
+    <label class="check"
+      ><input type="checkbox" checked=${filters.hideDq} onInput=${bind('hideDq', (el) => el.checked)} /> Hide
+      disqualified</label
+    >
+    <label class="check"
+      ><input type="checkbox" checked=${filters.showErrors} onInput=${bind('showErrors', (el) => el.checked)} /> Show
+      failed</label
+    >
   `;
 }
 
 /** @param {{ c: Candidate }} props */
-const FailedRow = ({ c }) => html`<tr class="dq">
-  <td></td>
-  <td>—</td>
-  <td colspan="5">
-    <b>${c.file}</b>${' '}
-    <span class="small" style="color:var(--red)">${c.error}${(c.attempts ?? 0) >= 2 ? ` · skipped after ${c.attempts} attempts` : ''}</span>
-  </td>
-</tr>`;
+const FailedRow = ({ c }) =>
+  html`<tr class="dq">
+    <td></td>
+    <td>—</td>
+    <td colspan="5">
+      <b>${c.file}</b>${' '}
+      <span class="small" style="color:var(--red)"
+        >${c.error}${(c.attempts ?? 0) >= 2 ? ` · skipped after ${c.attempts} attempts` : ''}</span
+      >
+    </td>
+  </tr>`;
 
 /** @param {{ c: DoneCandidate, review: import('../../src/types.js').Review | undefined, selected: boolean, current: boolean, onSelect: (id: string, on: boolean) => void }} props */
 function CandidateRow({ c, review, selected, current, onSelect }) {
   const p = c.profile;
   const role = [p.current_role, p.current_company].filter(Boolean).join(' @ ') || p.headline;
-  const meta = [role, p.location, p.total_years_experience ? `${p.total_years_experience}y exp` : ''].filter(Boolean).join(' · ');
-  const sub = [c.fitScore != null ? `fit ${Math.round(c.fitScore)}` : '', c.presentationScore != null ? `pres ${c.presentationScore}/10` : ''].filter(Boolean).join(' · ');
+  const meta = [role, p.location, p.total_years_experience ? `${p.total_years_experience}y exp` : '']
+    .filter(Boolean)
+    .join(' · ');
+  const sub = [
+    c.fitScore != null ? `fit ${Math.round(c.fitScore)}` : '',
+    c.presentationScore != null ? `pres ${c.presentationScore}/10` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const brief = c.evaluation.brief;
   return html`<tr data-id=${c.id} class="${c.disqualified ? 'dq' : ''} ${current ? 'kb-cur' : ''}">
-    <td><input type="checkbox" checked=${selected} onChange=${(/** @type {Event} */ e) => onSelect(c.id, /** @type {HTMLInputElement} */ (e.currentTarget).checked)} /></td>
-    <td class="nowrap"><b>${c.rank}</b>${c.llmRank && html` <span title="Refined by side-by-side comparison" class="small">★</span>`}</td>
+    <td>
+      <input
+        type="checkbox"
+        checked=${selected}
+        onChange=${(/** @type {Event} */ e) => onSelect(c.id, /** @type {HTMLInputElement} */ (e.currentTarget).checked)}
+      />
+    </td>
+    <td class="nowrap">
+      <b>${c.rank}</b>${c.llmRank && html` <span title="Refined by side-by-side comparison" class="small">★</span>`}
+    </td>
     <td class="cand-cell">
       <a href=${candidateUrl(id, c.id)}><b>${candName(c)}</b></a>
       <div class="small muted clamp-1" title=${meta}>${meta}</div>
       ${brief && html`<div class="small clamp-2 brief" title=${brief}>${brief}</div>`}
     </td>
-    <td class="nowrap"><${ScoreBar} score=${c.score} />${sub && html`<div class="small muted" title=${c.presentation?.summary || ''}>${sub}</div>`}</td>
-    <td class="nowrap"><b>${c.mustMet}</b><span class="muted">/${c.mustTotal}</span>${c.mustPartial > 0 && html`<div class="small muted">+${c.mustPartial} partial</div>`}</td>
+    <td class="nowrap">
+      <${ScoreBar}
+        score=${c.score}
+      />${sub && html`<div class="small muted" title=${c.presentation?.summary || ''}>${sub}</div>`}
+    </td>
+    <td class="nowrap">
+      <b>${c.mustMet}</b
+      ><span class="muted">/${c.mustTotal}</span
+      >${c.mustPartial > 0 && html`<div class="small muted">+${c.mustPartial} partial</div>`}
+    </td>
     <td><${RecBadge} c=${c} /></td>
     <td class="review-cell">
       ${review?.decision ? html`<${ReviewBadge} review=${review} />` : html`<span class="small muted">—</span>`}
@@ -274,24 +384,45 @@ function CandidateRow({ c, review, selected, current, onSelect }) {
  */
 function CandidateTable({ data, rows, sort, onSort, selected, onSelect, cur }) {
   if (!rows.length) {
-    return html`<div class="empty">${data.results.candidates.length ? 'No candidates match the filters.' : 'Results will appear here as resumes are analyzed.'}</div>`;
+    return html`<div class="empty">
+      ${data.results.candidates.length ? 'No candidates match the filters.' : 'Results will appear here as resumes are analyzed.'}
+    </div>`;
   }
   /** @param {string} key @param {string} label */
-  const th = (key, label) => html`<th class=${sort.key === key ? `sorted ${sort.asc ? 'asc' : ''}` : ''} onClick=${() => onSort(key)}>${label}</th>`;
+  const th = (key, label) =>
+    html`<th class=${sort.key === key ? `sorted ${sort.asc ? 'asc' : ''}` : ''} onClick=${() => onSort(key)}>
+      ${label}
+    </th>`;
   const w = data.meta.presentationWeight ?? 0;
   return html`
     <table class="cand-table">
-      <thead><tr><th></th>${th('rank', '#')}${th('name', 'Candidate')}${th('score', 'Score')}${th('must', 'Must-haves')}<th>AI verdict</th>${th('review', 'Your review')}</tr></thead>
+      <thead>
+        <tr>
+          <th></th>
+          ${th('rank', '#')}${th('name', 'Candidate')}${th('score', 'Score')}${th('must', 'Must-haves')}
+          <th>AI verdict</th>
+          ${th('review', 'Your review')}
+        </tr>
+      </thead>
       <tbody>
         ${rows.map((c) =>
           isDone(c)
-            ? html`<${CandidateRow} key=${c.id} c=${c} review=${data.reviews[c.id]} selected=${selected.has(c.id)} current=${cur === c.id} onSelect=${onSelect} />`
+            ? html`<${CandidateRow}
+                key=${c.id}
+                c=${c}
+                review=${data.reviews[c.id]}
+                selected=${selected.has(c.id)}
+                current=${cur === c.id}
+                onSelect=${onSelect}
+              />`
             : html`<${FailedRow} key=${c.id} c=${c} />`,
         )}
       </tbody>
     </table>
     <div class="small muted" style="margin-top:8px">
-      ${rows.length} candidate(s) shown · Score = ${Math.round((1 - w) * 100)}% job fit + ${Math.round(w * 100)}% presentation · ★ = order refined by side-by-side comparison of the top ${data.meta.rerankTop ?? 15} qualified candidates not rated No
+      ${rows.length} candidate(s) shown · Score = ${Math.round((1 - w) * 100)}% job fit + ${Math.round(w * 100)}%
+      presentation · ★ = order refined by side-by-side comparison of the top ${data.meta.rerankTop ?? 15} qualified
+      candidates not rated No
     </div>
   `;
 }
@@ -303,12 +434,18 @@ function criterionStats(data) {
   /** @type {Record<string, { met: number, partial: number, total: number }>} */
   const out = {};
   for (const c of data.results.candidates) {
-    if (!isDone(c)) continue;
+    if (!isDone(c)) {
+      continue;
+    }
     for (const e of c.evaluation.criteria) {
       const s = (out[e.id] ??= { met: 0, partial: 0, total: 0 });
       s.total++;
-      if (e.status === 'met') s.met++;
-      if (e.status === 'partial') s.partial++;
+      if (e.status === 'met') {
+        s.met++;
+      }
+      if (e.status === 'partial') {
+        s.partial++;
+      }
     }
   }
   return out;
@@ -326,7 +463,9 @@ function RubricView({ data, rubric }) {
             <div class="icon">•</div>
             <div>
               <b>${c.description}</b>
-              <div class="weight">${showWeight ? `weight ${c.weight} · ` : ''}<code>${c.id}</code>${s ? ` · met by ${s.met} (${s.partial} partial) of ${s.total}` : ''}</div>
+              <div class="weight">
+                ${showWeight ? `weight ${c.weight} · ` : ''}<code>${c.id}</code>${s ? ` · met by ${s.met} (${s.partial} partial) of ${s.total}` : ''}
+              </div>
             </div>
           </div>`;
         })
@@ -334,10 +473,15 @@ function RubricView({ data, rubric }) {
   return html`
     <p><b>${rubric.title}</b> — ${rubric.summary}</p>
     <div class="grid cols-2">
-      <div><h3>Must have</h3>${list(rubric.must_have, true)}</div>
       <div>
-        <h3>Nice to have</h3>${list(rubric.nice_to_have, true)}
-        <h3 style="margin-top:20px">Dealbreakers</h3>${list(rubric.dealbreakers, false)}
+        <h3>Must have</h3>
+        ${list(rubric.must_have, true)}
+      </div>
+      <div>
+        <h3>Nice to have</h3>
+        ${list(rubric.nice_to_have, true)}
+        <h3 style="margin-top:20px">Dealbreakers</h3>
+        ${list(rubric.dealbreakers, false)}
       </div>
     </div>
   `;
@@ -348,14 +492,17 @@ const WEIGHT_LABEL = ['', 'Minor', 'Important', 'Critical'];
 /** @param {{ rubric: Rubric, onChange: (r: Rubric) => void }} props */
 function RubricEditor({ rubric, onChange }) {
   /** @param {RubricSection} key @param {number} i @param {Partial<Criterion>} patch */
-  const update = (key, i, patch) => onChange({ ...rubric, [key]: rubric[key].map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+  const update = (key, i, patch) =>
+    onChange({ ...rubric, [key]: rubric[key].map((c, j) => (j === i ? { ...c, ...patch } : c)) });
   /** @param {RubricSection} key @param {number} i */
   const remove = (key, i) => onChange({ ...rubric, [key]: rubric[key].filter((_, j) => j !== i) });
   /** @param {RubricSection} key */
   const add = (key) => {
     /** @type {Criterion} */
     const item = { id: `${key}_${Date.now().toString(36)}`, description: '' };
-    if (key !== 'dealbreakers') item.weight = 2;
+    if (key !== 'dealbreakers') {
+      item.weight = 2;
+    }
     onChange({ ...rubric, [key]: [...rubric[key], item] });
   };
   /** @param {RubricSection} key @param {string} label @param {boolean} weighted */
@@ -363,24 +510,37 @@ function RubricEditor({ rubric, onChange }) {
     <h3 style="margin-top:16px">${label}</h3>
     <div>
       ${rubric[key].map(
-        (c, i) => html`<div class="rubric-item" key=${c.id}>
-          <input type="text" value=${c.description} onInput=${(/** @type {Event} */ e) => update(key, i, { description: /** @type {HTMLInputElement} */ (e.currentTarget).value })} />
-          ${weighted
-            ? html`<select value=${c.weight} onInput=${(/** @type {Event} */ e) => update(key, i, { weight: /** @type {1|2|3} */ (Number(/** @type {HTMLSelectElement} */ (e.currentTarget).value)) })}>
-                ${[3, 2, 1].map((w) => html`<option value=${w}>${WEIGHT_LABEL[w]}</option>`)}
-              </select>`
-            : html`<span></span>`}
-          <button type="button" title="Remove" onClick=${() => remove(key, i)}>✕</button>
-        </div>`,
+        (c, i) =>
+          html`<div class="rubric-item" key=${c.id}>
+            <input
+              type="text"
+              value=${c.description}
+              onInput=${(/** @type {Event} */ e) => update(key, i, { description: /** @type {HTMLInputElement} */ (e.currentTarget).value })}
+            />
+            ${
+              weighted
+                ? html`<select
+                    value=${c.weight}
+                    onInput=${(/** @type {Event} */ e) => update(key, i, { weight: /** @type {1|2|3} */ (Number(/** @type {HTMLSelectElement} */ (e.currentTarget).value)) })}
+                  >
+                    ${[3, 2, 1].map((w) => html`<option value=${w}>${WEIGHT_LABEL[w]}</option>`)}
+                  </select>`
+                : html`<span></span>`
+            }
+            <button type="button" title="Remove" onClick=${() => remove(key, i)}>✕</button>
+          </div>`,
       )}
     </div>
     <button type="button" onClick=${() => add(key)}>+ Add</button>
   `;
   return html`
     <label>Title</label>
-    <input type="text" value=${rubric.title} onInput=${(/** @type {Event} */ e) => onChange({ ...rubric, title: /** @type {HTMLInputElement} */ (e.currentTarget).value })} />
-    ${section('must_have', 'Must have', true)}
-    ${section('nice_to_have', 'Nice to have', true)}
+    <input
+      type="text"
+      value=${rubric.title}
+      onInput=${(/** @type {Event} */ e) => onChange({ ...rubric, title: /** @type {HTMLInputElement} */ (e.currentTarget).value })}
+    />
+    ${section('must_have', 'Must have', true)} ${section('nice_to_have', 'Nice to have', true)}
     ${section('dealbreakers', 'Dealbreakers', false)}
   `;
 }
@@ -390,9 +550,14 @@ function RubricEditor({ rubric, onChange }) {
 function App() {
   const { data, live, load, watch } = useRun();
   useEffect(() => {
-    if (data) document.title = `${data.meta.name || data.meta.title || 'Analysis'} – ResumeSift`;
+    if (data) {
+      document.title = `${data.meta.name || data.meta.title || 'Analysis'} – ResumeSift`;
+    }
   }, [data?.meta.name, data?.meta.title]);
-  if (!data) return html`<${Header} crumbs=${[{ label: 'Analysis' }]} /><main><h1>Loading…</h1></main>`;
+  if (!data) {
+    return html`<${Header} crumbs=${[{ label: 'Analysis' }]} />
+      <main><h1>Loading…</h1></main>`;
+  }
   return html`<${RunPage} data=${data} live=${live} load=${load} watch=${watch} />`;
 }
 
@@ -413,7 +578,8 @@ function RunPage({ data, live, load, watch }) {
     /** @param {Candidate} c */
     const key = (c) => (isDone(c) ? f(c, data.reviews) : 1e9);
     return out.sort((a, b) => {
-      const x = key(a), y = key(b);
+      const x = key(a),
+        y = key(b);
       return (x < y ? -1 : x > y ? 1 : 0) * (sort.asc ? 1 : -1);
     });
   }, [data, filters, sort]);
@@ -432,8 +598,12 @@ function RunPage({ data, live, load, watch }) {
   }, [reviewing, !!data.rubric]);
   // Keep a pending transition until the server confirms it.
   useEffect(() => {
-    if ((pending === 'stopping' || pending === 'cancelling') && !running) setPending(null);
-    if (pending === 'starting' && running) setPending(null);
+    if ((pending === 'stopping' || pending === 'cancelling') && !running) {
+      setPending(null);
+    }
+    if (pending === 'starting' && running) {
+      setPending(null);
+    }
   }, [data]);
 
   const stopped = meta.status === 'stopped' || meta.status === 'error';
@@ -443,7 +613,9 @@ function RunPage({ data, live, load, watch }) {
 
   async function onToggle() {
     const start = toggle === 'stopped' || toggle === 'restart';
-    if (toggle !== 'running' && !start) return;
+    if (toggle !== 'running' && !start) {
+      return;
+    }
     setPending(start ? 'starting' : 'stopping');
     try {
       await api(`/api/runs/${id}/${start ? 'resume' : 'stop'}`, { method: 'POST' });
@@ -459,7 +631,9 @@ function RunPage({ data, live, load, watch }) {
   }
 
   async function onCancel() {
-    if (!confirm('Cancel this run? It cannot be resumed afterwards. Finished results are kept.')) return;
+    if (!confirm('Cancel this run? It cannot be resumed afterwards. Finished results are kept.')) {
+      return;
+    }
     setPending('cancelling');
     try {
       await api(`/api/runs/${id}/cancel`, { method: 'POST' });
@@ -475,7 +649,8 @@ function RunPage({ data, live, load, watch }) {
   }
 
   /** @param {string} key */
-  const onSort = (key) => setSort(sort.key === key ? { key, asc: !sort.asc } : { key, asc: key === 'rank' || key === 'name' });
+  const onSort = (key) =>
+    setSort(sort.key === key ? { key, asc: !sort.asc } : { key, asc: key === 'rank' || key === 'name' });
 
   /** @param {string} cid @param {boolean} on */
   function onSelect(cid, on) {
@@ -491,11 +666,15 @@ function RunPage({ data, live, load, watch }) {
   const compare = () => selected.size >= 2 && (location.href = `/compare?run=${id}&ids=${[...selected].join(',')}`);
 
   function startEditing() {
-    if (data.rubric) setEditing(structuredClone(data.rubric));
+    if (data.rubric) {
+      setEditing(structuredClone(data.rubric));
+    }
   }
 
   async function saveRubric() {
-    if (!editing) return;
+    if (!editing) {
+      return;
+    }
     /** @type {Rubric} */
     const rubric = {
       ...editing,
@@ -503,9 +682,13 @@ function RunPage({ data, live, load, watch }) {
       nice_to_have: editing.nice_to_have.filter((c) => c.description.trim()),
       dealbreakers: editing.dealbreakers.filter((c) => c.description.trim()),
     };
-    if (!rubric.must_have.length) return alert('Add at least one must-have criterion.');
+    if (!rubric.must_have.length) {
+      return alert('Add at least one must-have criterion.');
+    }
     if (reviewing) {
-      if (!confirm(`Approve this rubric and start evaluating ${meta.total} resumes?`)) return;
+      if (!confirm(`Approve this rubric and start evaluating ${meta.total} resumes?`)) {
+        return;
+      }
       setApproving(true);
       try {
         await api(`/api/runs/${id}/rubric/approve`, { method: 'POST', body: JSON.stringify(rubric) });
@@ -524,12 +707,16 @@ function RunPage({ data, live, load, watch }) {
     const msg = paused
       ? 'Save the updated rubric? The run stays paused; Restart will re-evaluate every candidate from the beginning (profiles are reused).'
       : 'Re-score all candidates with the updated rubric? This re-runs the evaluation step (profiles are reused).';
-    if (!confirm(msg)) return;
+    if (!confirm(msg)) {
+      return;
+    }
     try {
       await api(`/api/runs/${id}/rubric`, { method: 'PUT', body: JSON.stringify(rubric) });
       setEditing(null);
       await load();
-      if (!paused) watch();
+      if (!paused) {
+        watch();
+      }
     } catch (err) {
       alert(errorMessage(err));
     }
@@ -541,14 +728,26 @@ function RunPage({ data, live, load, watch }) {
   /** @param {(cid: string) => void} fn */
   const withRow = (fn) => () => {
     const cid = cursor.current();
-    if (cid && onRanking) fn(cid);
+    if (cid && onRanking) {
+      fn(cid);
+    }
   };
   useKeys([
     { keys: 'j', desc: 'next candidate', hint: true, run: () => nav(1) },
     { keys: 'k', desc: 'previous candidate', hint: true, run: () => nav(-1) },
     { keys: 'gg', desc: 'first candidate / top', run: () => (onRanking ? cursor.to(true) : scrollTo({ top: 0 })) },
-    { keys: 'G', desc: 'last candidate / bottom', run: () => (onRanking ? cursor.to(false) : scrollTo({ top: document.body.scrollHeight })) },
-    { keys: 'Enter', label: 'Enter / o', desc: 'open candidate', hint: true, run: withRow((cid) => (location.href = candidateUrl(id, cid))) },
+    {
+      keys: 'G',
+      desc: 'last candidate / bottom',
+      run: () => (onRanking ? cursor.to(false) : scrollTo({ top: document.body.scrollHeight })),
+    },
+    {
+      keys: 'Enter',
+      label: 'Enter / o',
+      desc: 'open candidate',
+      hint: true,
+      run: withRow((cid) => (location.href = candidateUrl(id, cid))),
+    },
     { keys: 'o', desc: 'open candidate', run: withRow((cid) => (location.href = candidateUrl(id, cid))) },
     { keys: 'x', desc: 'select for compare', hint: true, run: withRow((cid) => onSelect(cid, !selected.has(cid))) },
     { keys: 'c', desc: 'compare selected', hint: true, run: compare },
@@ -560,7 +759,11 @@ function RunPage({ data, live, load, watch }) {
     { keys: 'l', desc: 'next tab', hint: true, run: () => setTab(Math.min(TABS.length - 1, tab + 1)) },
     { keys: 'e', desc: 'edit rubric', run: () => (setTab(1), canEditRubric && startEditing()) },
     { keys: 's', desc: 'pause analysis', run: () => toggle === 'running' && onToggle() },
-    { keys: 'r', desc: 'resume / restart analysis', run: () => (toggle === 'stopped' || toggle === 'restart') && onToggle() },
+    {
+      keys: 'r',
+      desc: 'resume / restart analysis',
+      run: () => (toggle === 'stopped' || toggle === 'restart') && onToggle(),
+    },
     { keys: 'u', desc: 'back to all analyses', hint: true, run: () => (location.href = '/') },
   ]);
 
@@ -571,13 +774,23 @@ function RunPage({ data, live, load, watch }) {
         <div>
           <h1>${meta.name || meta.title || 'Analysis in progress…'}</h1>
           <div class="muted small">
-            ${meta.title && meta.name ? `${meta.title} · ` : ''}${fmtDate(meta.createdAt)} · ${meta.total} resumes · model: ${meta.model}
+            ${meta.title && meta.name ? `${meta.title} · ` : ''}${fmtDate(meta.createdAt)} · ${meta.total} resumes ·
+            model: ${meta.model}
           </div>
         </div>
         <div class="spacer"></div>
         <${RunToggle} state=${toggle} onClick=${onToggle} />
-        ${(running || reviewing || meta.status === 'stopped') &&
-        html`<button class="danger" disabled=${!!pending} title="Cancel this run for good (finished results are kept)" onClick=${onCancel}>✕ Cancel run</button>`}
+        ${
+          (running || reviewing || meta.status === 'stopped') &&
+          html`<button
+            class="danger"
+            disabled=${!!pending}
+            title="Cancel this run for good (finished results are kept)"
+            onClick=${onCancel}
+          >
+            ✕ Cancel run
+          </button>`
+        }
         <a class="btn" href=${`/api/runs/${id}/export.csv`}>⬇ Export CSV</a>
       </div>
 
@@ -598,7 +811,15 @@ function RunPage({ data, live, load, watch }) {
             <span class="spacer"></span>
             <button class="primary" disabled=${selected.size < 2} onClick=${compare}>Compare (${selected.size})</button>
           </div>
-          <${CandidateTable} data=${data} rows=${rows} sort=${sort} onSort=${onSort} selected=${selected} onSelect=${onSelect} cur=${cursor.current()} />
+          <${CandidateTable}
+            data=${data}
+            rows=${rows}
+            sort=${sort}
+            onSort=${onSort}
+            selected=${selected}
+            onSelect=${onSelect}
+            cur=${cursor.current()}
+          />
         </div>
       </section>
 
@@ -608,20 +829,27 @@ function RunPage({ data, live, load, watch }) {
             <h2 style="margin:0">Evaluation rubric</h2>
             <span class="spacer"></span>
             ${canEditRubric && html`<button onClick=${startEditing}>✎ Edit</button>`}
-            ${editing &&
-            (reviewing
-              ? html`<button class="primary" disabled=${approving} onClick=${saveRubric}>${approving ? 'Starting…' : '✓ Approve & start evaluation'}</button>`
-              : html`<button class="primary" onClick=${saveRubric}>Save & re-score</button>
-                  <button onClick=${() => setEditing(null)}>Cancel</button>`)}
+            ${
+              editing &&
+              (reviewing
+                ? html`<button class="primary" disabled=${approving} onClick=${saveRubric}>
+                    ${approving ? 'Starting…' : '✓ Approve & start evaluation'}
+                  </button>`
+                : html`<button class="primary" onClick=${saveRubric}>Save & re-score</button>
+                    <button onClick=${() => setEditing(null)}>Cancel</button>`)
+            }
           </div>
           <p class="muted small">
-            Score = weighted share of criteria met (met = 1, partial = 0.5). Nice-to-have criteria count at half weight. Triggered dealbreakers disqualify a candidate.
+            Score = weighted share of criteria met (met = 1, partial = 0.5). Nice-to-have criteria count at half weight.
+            Triggered dealbreakers disqualify a candidate.
           </p>
-          ${editing
-            ? html`<${RubricEditor} rubric=${editing} onChange=${setEditing} />`
-            : data.rubric
-              ? html`<${RubricView} data=${data} rubric=${data.rubric} />`
-              : html`<div class="empty">Rubric is being generated…</div>`}
+          ${
+            editing
+              ? html`<${RubricEditor} rubric=${editing} onChange=${setEditing} />`
+              : data.rubric
+                ? html`<${RubricView} data=${data} rubric=${data.rubric} />`
+                : html`<div class="empty">Rubric is being generated…</div>`
+          }
         </div>
       </section>
 

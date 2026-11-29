@@ -10,7 +10,9 @@ export const llmContext = new AsyncLocalStorage();
 let client;
 function getClient() {
   if (!client) {
-    if (!isConfigured()) throw new Error('Azure OpenAI is not configured. Open Settings to add your endpoint, API key and deployment.');
+    if (!isConfigured()) {
+      throw new Error('Azure OpenAI is not configured. Open Settings to add your endpoint, API key and deployment.');
+    }
     client = createClient({
       endpoint: /** @type {string} */ (process.env.AZURE_OPENAI_ENDPOINT),
       apiKey: /** @type {string} */ (process.env.AZURE_OPENAI_API_KEY),
@@ -33,14 +35,21 @@ export function resetClient() {
 // The current run's model, or the configured deployment outside a run.
 export const modelName = () => llmContext.getStore()?.model || process.env.AZURE_OPENAI_DEPLOYMENT || 'unknown';
 export const isConfigured = () =>
-  Boolean(process.env.AZURE_OPENAI_ENDPOINT && !process.env.AZURE_OPENAI_ENDPOINT.includes('<') && process.env.AZURE_OPENAI_API_KEY && process.env.AZURE_OPENAI_DEPLOYMENT);
+  Boolean(
+    process.env.AZURE_OPENAI_ENDPOINT &&
+    !process.env.AZURE_OPENAI_ENDPOINT.includes('<') &&
+    process.env.AZURE_OPENAI_API_KEY &&
+    process.env.AZURE_OPENAI_DEPLOYMENT,
+  );
 
 const abortError = () => Object.assign(new Error('Run stopped'), { name: 'AbortError' });
 
 /** @param {number} ms @param {AbortSignal | undefined} signal */
 function sleep(ms, signal) {
   return new Promise((/** @type {(v?: void) => void} */ resolve, reject) => {
-    if (signal?.aborted) return reject(abortError());
+    if (signal?.aborted) {
+      return reject(abortError());
+    }
     const t = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
       resolve();
@@ -65,23 +74,32 @@ export async function completeJSON({ system, user, schemaName, schema, temperatu
   let lastErr;
   let sendTemperature = temperature !== undefined;
   for (let attempt = 0; attempt < 6; attempt++) {
-    if (signal?.aborted) throw abortError();
+    if (signal?.aborted) {
+      throw abortError();
+    }
     try {
-      const res = await c.chat.completions.create({
-        model: modelName(),
-        ...(sendTemperature ? { temperature } : {}),
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-        response_format: { type: 'json_schema', json_schema: { name: schemaName, strict: true, schema } },
-      }, { signal });
+      const res = await c.chat.completions.create(
+        {
+          model: modelName(),
+          ...(sendTemperature ? { temperature } : {}),
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          response_format: { type: 'json_schema', json_schema: { name: schemaName, strict: true, schema } },
+        },
+        { signal },
+      );
       const content = res.choices[0]?.message?.content;
-      if (!content) throw new Error('Empty response from model');
+      if (!content) {
+        throw new Error('Empty response from model');
+      }
       return JSON.parse(content);
     } catch (/** @type {any} */ err) {
       lastErr = err;
-      if (signal?.aborted) throw abortError();
+      if (signal?.aborted) {
+        throw abortError();
+      }
       const status = err?.status;
       // Some models (e.g. reasoning models) only accept the default temperature.
       if (status === 400 && sendTemperature && /temperature/i.test(err?.message || '')) {
@@ -89,10 +107,14 @@ export async function completeJSON({ system, user, schemaName, schema, temperatu
         continue;
       }
       if (status === 404) {
-        throw new Error(`Deployment "${modelName()}" was not found on the configured Azure OpenAI endpoint. Runs keep the deployment they were created with.`);
+        throw new Error(
+          `Deployment "${modelName()}" was not found on the configured Azure OpenAI endpoint. Runs keep the deployment they were created with.`,
+        );
       }
       const retryable = !status || status === 429 || status >= 500;
-      if (!retryable || err instanceof SyntaxError) throw err;
+      if (!retryable || err instanceof SyntaxError) {
+        throw err;
+      }
       const retryAfter = Number(err?.headers?.get?.('retry-after') ?? err?.headers?.['retry-after']);
       const delay = retryAfter > 0 ? retryAfter * 1000 : Math.min(30000, 1000 * 2 ** attempt) + Math.random() * 500;
       await sleep(delay, signal);
@@ -108,11 +130,18 @@ export async function completeJSON({ system, user, schemaName, schema, temperatu
 export async function testConnection({ endpoint, apiKey, deployment, apiVersion }) {
   const c = createClient({ endpoint, apiKey, apiVersion });
   try {
-    await c.chat.completions.create({ model: deployment, messages: [{ role: 'user', content: 'Reply with OK.' }] }, { timeout: 30_000 });
+    await c.chat.completions.create(
+      { model: deployment, messages: [{ role: 'user', content: 'Reply with OK.' }] },
+      { timeout: 30_000 },
+    );
   } catch (/** @type {any} */ err) {
     const status = err?.status;
-    if (status === 401 || status === 403) throw new Error('The API key was rejected by the endpoint');
-    if (status === 404) throw new Error(`Deployment "${deployment}" was not found, or the API version is not supported`);
+    if (status === 401 || status === 403) {
+      throw new Error('The API key was rejected by the endpoint');
+    }
+    if (status === 404) {
+      throw new Error(`Deployment "${deployment}" was not found, or the API version is not supported`);
+    }
     throw new Error(`Could not connect: ${err?.message || err}`);
   }
 }

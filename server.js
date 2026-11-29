@@ -12,12 +12,20 @@ const server = /** @type {import('node:http').Server} */ (createAdaptorServer({ 
 
 /** @param {string} url */
 function openBrowser(url) {
-  if (process.env.NO_BROWSER) return;
+  if (process.env.NO_BROWSER) {
+    return;
+  }
   /** @type {[string, string[]]} */
   const [cmd, args] =
-    process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+    process.platform === 'darwin'
+      ? ['open', [url]]
+      : process.platform === 'win32'
+        ? ['cmd', ['/c', 'start', '', url]]
+        : ['xdg-open', [url]];
   try {
-    spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+    spawn(cmd, args, { stdio: 'ignore', detached: true })
+      .on('error', () => {})
+      .unref();
   } catch {
     // opening the browser is best-effort
   }
@@ -32,7 +40,9 @@ function listen(port, attemptsLeft = 20) {
   /** @param {NodeJS.ErrnoException} err */
   const onError = (err) => {
     server.off('listening', onListening);
-    if (err.code === 'EADDRINUSE' && attemptsLeft > 0) return listen(port + 1, attemptsLeft - 1);
+    if (err.code === 'EADDRINUSE' && attemptsLeft > 0) {
+      return listen(port + 1, attemptsLeft - 1);
+    }
     fatal(err);
   };
   const onListening = () => {
@@ -40,8 +50,12 @@ function listen(port, attemptsLeft = 20) {
     const url = `http://localhost:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
     console.log(`ResumeSift running at ${url}`);
     console.log(`Data folder: ${ROOT}`);
-    if (!isConfigured()) console.warn(`Azure OpenAI is not configured yet. Open ${url}/settings or edit ${path.join(ROOT, '.env')}.`);
-    if (IS_COMPILED) openBrowser(url);
+    if (!isConfigured()) {
+      console.warn(`Azure OpenAI is not configured yet. Open ${url}/settings or edit ${path.join(ROOT, '.env')}.`);
+    }
+    if (IS_COMPILED) {
+      openBrowser(url);
+    }
   };
   server.once('error', onError);
   server.once('listening', onListening);
@@ -55,7 +69,9 @@ function fatal(err) {
   if (IS_COMPILED && process.stdin.isTTY) {
     console.error('Press Enter to exit.');
     process.stdin.once('data', () => process.exit(1));
-  } else process.exit(1);
+  } else {
+    process.exit(1);
+  }
 }
 
 try {

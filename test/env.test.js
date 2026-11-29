@@ -16,7 +16,9 @@ before(async () => {
   process.env.DATA_DIR = dir;
   // Variables inherited from the shell (e.g. loaded from .env by Bun) would lock settings.
   for (const key of Object.keys(process.env)) {
-    if (/^(AZURE_OPENAI_|CONCURRENCY$|RERANK_TOP$|PRESENTATION_WEIGHT$)/.test(key)) delete process.env[key];
+    if (/^(AZURE_OPENAI_|CONCURRENCY$|RERANK_TOP$|PRESENTATION_WEIGHT$)/.test(key)) {
+      delete process.env[key];
+    }
   }
   env = await import('../src/env.js');
   settings = await import('../src/settings.js');
@@ -26,7 +28,10 @@ describe('applyEnvUpdates', () => {
   test('replaces values and keeps comments, other keys and order', () => {
     const text = '# Azure\nAZURE_OPENAI_ENDPOINT=https://old\nAZURE_OPENAI_API_KEY=\n\n# Optional\nPORT=3000\n';
     const out = env.applyEnvUpdates(text, { AZURE_OPENAI_API_KEY: 'secret', AZURE_OPENAI_ENDPOINT: 'https://new' });
-    assert.equal(out, '# Azure\nAZURE_OPENAI_ENDPOINT=https://new\nAZURE_OPENAI_API_KEY=secret\n\n# Optional\nPORT=3000\n');
+    assert.equal(
+      out,
+      '# Azure\nAZURE_OPENAI_ENDPOINT=https://new\nAZURE_OPENAI_API_KEY=secret\n\n# Optional\nPORT=3000\n',
+    );
   });
 
   test('appends missing keys', () => {
@@ -48,7 +53,15 @@ describe('applyEnvUpdates', () => {
 });
 
 describe('validateSettings', () => {
-  const valid = { endpoint: 'https://r.openai.azure.com', apiKey: '', deployment: 'gpt-4o', apiVersion: '', concurrency: '4', rerankTop: '10', presentationWeight: '0.2' };
+  const valid = {
+    endpoint: 'https://r.openai.azure.com',
+    apiKey: '',
+    deployment: 'gpt-4o',
+    apiVersion: '',
+    concurrency: '4',
+    rerankTop: '10',
+    presentationWeight: '0.2',
+  };
 
   test('maps settings to env keys, keeping the saved key when blank and filling defaults', () => {
     assert.deepEqual(settings.validateSettings(valid), {

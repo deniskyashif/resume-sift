@@ -49,27 +49,27 @@ This document covers how the system is built and how data moves through it. For 
 
 ## 2. Components
 
-| File | Responsibility |
-|---|---|
-| `server.js` | Entry point: starts the HTTP server (port fallback), opens the browser in compiled builds |
-| `src/server/app.js` | Hono app: mounts the API and static routes, maps errors to `{ error }` JSON |
-| `src/server/routes/runs.js` | Runs API: list/create/delete, details, reviews, rubric edits, stop/resume/cancel, SSE progress, PDF, CSV export |
-| `src/server/routes/uploads.js` | PDF upload sessions |
-| `src/server/routes/static.js` | UI files from `public/` (or embedded assets in compiled builds), file streaming |
-| `src/server/http.js`, `csv.js` | Request helpers (`fail`, `safeId`, JSON body parsing) and CSV export |
-| `src/types.js` | JSDoc type definitions shared by server and UI |
-| `src/pipeline.js` | Run lifecycle, concurrency pool, per-file processing, rerank, progress events |
-| `src/pdf.js` | PDF text extraction (pdfjs), attachment segmentation, layout signal measurement |
-| `src/llm-tasks.js` | System prompts and inputs for: rubric, profile, evaluation, presentation, rerank |
-| `src/schemas.js` | Strict JSON schemas for each LLM output |
-| `src/azure.js` | Azure OpenAI client, `completeJSON` with retry/backoff and temperature fallback |
-| `src/score.js` | `computeScore` (fit + presentation blend, dealbreakers), `rankCandidates` |
-| `src/store.js` | Atomic JSON read/write, run storage, `cached()` helper, `sha()` |
-| `src/env.js` | Data directory resolution, `.env` creation/loading/updating, compiled-build detection |
-| `src/settings.js` | Settings read live from the environment, validation and saving for the settings page |
-| `scripts/build.js` | Embed UI assets and compile portable executables with Bun |
-| `public/` | Preact UI: one entry module per page (`js/index.js`, `run.js`, `candidate.js`, `compare.js`), shared components in `js/common.js`, keyboard shortcuts in `js/keys.js` |
-| `public/vendor/` | Vendored Preact, hooks and htm builds; refresh with `npm run vendor` after upgrading |
+| File                           | Responsibility                                                                                                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server.js`                    | Entry point: starts the HTTP server (port fallback), opens the browser in compiled builds                                                                             |
+| `src/server/app.js`            | Hono app: mounts the API and static routes, maps errors to `{ error }` JSON                                                                                           |
+| `src/server/routes/runs.js`    | Runs API: list/create/delete, details, reviews, rubric edits, stop/resume/cancel, SSE progress, PDF, CSV export                                                       |
+| `src/server/routes/uploads.js` | PDF upload sessions                                                                                                                                                   |
+| `src/server/routes/static.js`  | UI files from `public/` (or embedded assets in compiled builds), file streaming                                                                                       |
+| `src/server/http.js`, `csv.js` | Request helpers (`fail`, `safeId`, JSON body parsing) and CSV export                                                                                                  |
+| `src/types.js`                 | JSDoc type definitions shared by server and UI                                                                                                                        |
+| `src/pipeline.js`              | Run lifecycle, concurrency pool, per-file processing, rerank, progress events                                                                                         |
+| `src/pdf.js`                   | PDF text extraction (pdfjs), attachment segmentation, layout signal measurement                                                                                       |
+| `src/llm-tasks.js`             | System prompts and inputs for: rubric, profile, evaluation, presentation, rerank                                                                                      |
+| `src/schemas.js`               | Strict JSON schemas for each LLM output                                                                                                                               |
+| `src/azure.js`                 | Azure OpenAI client, `completeJSON` with retry/backoff and temperature fallback                                                                                       |
+| `src/score.js`                 | `computeScore` (fit + presentation blend, dealbreakers), `rankCandidates`                                                                                             |
+| `src/store.js`                 | Atomic JSON read/write, run storage, `cached()` helper, `sha()`                                                                                                       |
+| `src/env.js`                   | Data directory resolution, `.env` creation/loading/updating, compiled-build detection                                                                                 |
+| `src/settings.js`              | Settings read live from the environment, validation and saving for the settings page                                                                                  |
+| `scripts/build.js`             | Embed UI assets and compile portable executables with Bun                                                                                                             |
+| `public/`                      | Preact UI: one entry module per page (`js/index.js`, `run.js`, `candidate.js`, `compare.js`), shared components in `js/common.js`, keyboard shortcuts in `js/keys.js` |
+| `public/vendor/`               | Vendored Preact, hooks and htm builds; refresh with `npm run vendor` after upgrading                                                                                  |
 
 ---
 
@@ -112,12 +112,12 @@ rank                                                   from rankCandidates
 
 ### Cache keys
 
-| Cache | Key | Invalidated by |
-|---|---|---|
-| `text-v{TEXT_VERSION}` | sha(PDF bytes) | new PDF, or bumping `TEXT_VERSION` |
-| `profile` | sha(resumeText, model) | resume text or model change |
-| `eval` | sha(resumeText, coverLetter, sha(rubric), hiring guidelines, `EVAL_VERSION`, model) | resume/cover-letter change, rubric/guidelines edit, prompt/schema version bump, model change |
-| `presentation` | sha(resumeText, coverLetter, `PRESENTATION_VERSION`, model) | prompt version bump, model change |
+| Cache                  | Key                                                                                 | Invalidated by                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `text-v{TEXT_VERSION}` | sha(PDF bytes)                                                                      | new PDF, or bumping `TEXT_VERSION`                                                           |
+| `profile`              | sha(resumeText, model)                                                              | resume text or model change                                                                  |
+| `eval`                 | sha(resumeText, coverLetter, sha(rubric), hiring guidelines, `EVAL_VERSION`, model) | resume/cover-letter change, rubric/guidelines edit, prompt/schema version bump, model change |
+| `presentation`         | sha(resumeText, coverLetter, `PRESENTATION_VERSION`, model)                         | prompt version bump, model change                                                            |
 
 ---
 
@@ -263,17 +263,17 @@ Only the evaluation and rerank calls go back to the model.
 
 ### 4.7 Viewing results
 
-| Endpoint | Used by | Purpose |
-|---|---|---|
-| `GET /api/config` | index | default folder, whether Azure is configured, model |
-| `GET /api/runs` | index | run list with analyzed count, top 3, live progress |
-| `GET /api/runs/:id` | run, candidate, compare | meta, rubric, results, reviews, progress |
-| `PUT /api/runs/:id/reviews/:cid` | candidate | save a manual decision and notes |
-| `DELETE /api/runs/:id` | index | delete a run (409 if in progress) |
-| `POST /api/runs/:id/stop` | run | stop a running run (409 if not running) |
-| `POST /api/runs/:id/resume` | run | resume a stopped, interrupted or failed run |
-| `GET /api/runs/:id/pdf/:cid` | candidate | stream the original PDF inline |
-| `GET /api/runs/:id/export.csv` | run | ranking export |
+| Endpoint                         | Used by                 | Purpose                                            |
+| -------------------------------- | ----------------------- | -------------------------------------------------- |
+| `GET /api/config`                | index                   | default folder, whether Azure is configured, model |
+| `GET /api/runs`                  | index                   | run list with analyzed count, top 3, live progress |
+| `GET /api/runs/:id`              | run, candidate, compare | meta, rubric, results, reviews, progress           |
+| `PUT /api/runs/:id/reviews/:cid` | candidate               | save a manual decision and notes                   |
+| `DELETE /api/runs/:id`           | index                   | delete a run (409 if in progress)                  |
+| `POST /api/runs/:id/stop`        | run                     | stop a running run (409 if not running)            |
+| `POST /api/runs/:id/resume`      | run                     | resume a stopped, interrupted or failed run        |
+| `GET /api/runs/:id/pdf/:cid`     | candidate               | stream the original PDF inline                     |
+| `GET /api/runs/:id/export.csv`   | run                     | ranking export                                     |
 
 The candidate and compare pages are client-side views of the same `GET /api/runs/:id` payload. The candidate page supports ←/→ navigation in rank order. The compare page shows the candidates selected on the run page (`?ids=a,b,c`).
 
@@ -293,16 +293,16 @@ Manual reviews are stored separately from model evaluations in `reviews.json`, s
 
 ## 6. Configuration
 
-| Variable | Default | Effect |
-|---|---|---|
-| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` | (required) | Model access. The deployment name is also part of the cache keys. |
-| `AZURE_OPENAI_API_VERSION` | `2024-10-21` | API version |
-| `PORT` | `3000` | Initial HTTP port; tries up to 20 higher ports if occupied |
-| `DATA_DIR` | Project root / executable directory | Data and `.env` location; set before startup, not inside `.env` |
-| `NO_BROWSER` | (unset) | Any non-empty value disables automatic browser opening in compiled builds |
-| `CONCURRENCY` | `8` | Resumes processed in parallel |
-| `RERANK_TOP` | `15` | Shortlist size for LLM reranking |
-| `PRESENTATION_WEIGHT` | `0.15` | Share of the final score that comes from presentation |
+| Variable                                                                   | Default                             | Effect                                                                    |
+| -------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- |
+| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` | (required)                          | Model access. The deployment name is also part of the cache keys.         |
+| `AZURE_OPENAI_API_VERSION`                                                 | `2024-10-21`                        | API version                                                               |
+| `PORT`                                                                     | `3000`                              | Initial HTTP port; tries up to 20 higher ports if occupied                |
+| `DATA_DIR`                                                                 | Project root / executable directory | Data and `.env` location; set before startup, not inside `.env`           |
+| `NO_BROWSER`                                                               | (unset)                             | Any non-empty value disables automatic browser opening in compiled builds |
+| `CONCURRENCY`                                                              | `8`                                 | Resumes processed in parallel                                             |
+| `RERANK_TOP`                                                               | `15`                                | Shortlist size for LLM reranking                                          |
+| `PRESENTATION_WEIGHT`                                                      | `0.15`                              | Share of the final score that comes from presentation                     |
 
 `src/env.js` loads `.env` from the data directory, creating it from `.env.example` or a built-in template if missing. Existing environment variables take precedence. `npm start` also loads `.env` from the current working directory via Node's `--env-file-if-exists` flag.
 

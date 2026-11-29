@@ -15,13 +15,13 @@ For components, storage, configuration and API details, see [ARCHITECTURE.md](AR
 
 Application exports bundle several attachments into one PDF. The first page of each attachment carries a label in the top ~50pt of the page:
 
-| Label at top of page | Section | Used for |
-|---|---|---|
-| `Resume/CV: <file name>` | **Resume** | Job fit + presentation |
-| `Cover Letter` / `Cover Letter: <file name>` | **Cover letter** | Job fit (secondary evidence), short presentation note |
-| `Structured Resume` | Application-form data | Ignored |
-| `Prescreening Questions`, `Acknowledgement`, `Certification` | Questionnaire | **Ignored** |
-| *(no label, first page)* | Application cover sheet | Ignored |
+| Label at top of page                                         | Section                 | Used for                                              |
+| ------------------------------------------------------------ | ----------------------- | ----------------------------------------------------- |
+| `Resume/CV: <file name>`                                     | **Resume**              | Job fit + presentation                                |
+| `Cover Letter` / `Cover Letter: <file name>`                 | **Cover letter**        | Job fit (secondary evidence), short presentation note |
+| `Structured Resume`                                          | Application-form data   | Ignored                                               |
+| `Prescreening Questions`, `Acknowledgement`, `Certification` | Questionnaire           | **Ignored**                                           |
+| _(no label, first page)_                                     | Application cover sheet | Ignored                                               |
 
 Pages without a label inherit the section of the previous page. The label line itself is removed from the extracted text.
 
@@ -39,7 +39,7 @@ Flags are shown on the candidate page. The PDF viewer opens on the first resume 
 
 ## 2. Job fit
 
-1. **Rubric**: the job description is turned into weighted criteria: *must have* (weight 1–3), *nice to have* (weight 1–3, counted at half value) and *dealbreakers*. The rubric is editable in the UI.
+1. **Rubric**: the job description is turned into weighted criteria: _must have_ (weight 1–3), _nice to have_ (weight 1–3, counted at half value) and _dealbreakers_. The rubric is editable in the UI.
 2. **Profile**: structured data (roles, skills, education, years of experience) is extracted from the **resume only**.
 3. **Evaluation**: each criterion is judged `met` (1.0), `partial` (0.5) or `not_met` (0) using the resume and the cover letter, with a quoted piece of evidence and its source (`resume`, `cover_letter`, `both`).
    - The resume is the primary source. A claim supported **only** by the cover letter can be at most `partial`.
@@ -69,19 +69,19 @@ Presentation is assessed on the **resume pages only**, independently of the job.
 
 ### 3.1 Layout signals (computed from the PDF, no AI)
 
-| Signal | Meaning |
-|---|---|
-| `pages`, `words`, `words_per_page` | Length and density |
-| `lines`, `avg_line_chars` | Line length |
-| `body_font_size`, `distinct_font_sizes`, `distinct_font_variants` | Typographic consistency and visual hierarchy |
-| `heading_lines` | Lines in a larger font or short ALL-CAPS lines (section headings) |
-| `bullets`, `avg_bullet_words`, `bullets_over_two_lines` | How scannable the bullets are; long bullets are harder to read |
-| `dense_paragraphs` | Blocks of 5+ consecutive non-bullet lines (walls of text) |
-| `multi_column_pages` | Pages where most lines contain a wide horizontal gap (multi-column layout, ATS risk) |
-| `images` | Embedded images (photos, graphics, text rendered as images) |
-| `last_page_fill` | How full the last page is (a mostly empty extra page suggests the resume could be trimmed) |
-| `contact_on_first_page` | Email / phone / LinkedIn present on the first page |
-| `date_styles` | Date formats in use. More than one means the formatting is inconsistent |
+| Signal                                                            | Meaning                                                                                    |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `pages`, `words`, `words_per_page`                                | Length and density                                                                         |
+| `lines`, `avg_line_chars`                                         | Line length                                                                                |
+| `body_font_size`, `distinct_font_sizes`, `distinct_font_variants` | Typographic consistency and visual hierarchy                                               |
+| `heading_lines`                                                   | Lines in a larger font or short ALL-CAPS lines (section headings)                          |
+| `bullets`, `avg_bullet_words`, `bullets_over_two_lines`           | How scannable the bullets are; long bullets are harder to read                             |
+| `dense_paragraphs`                                                | Blocks of 5+ consecutive non-bullet lines (walls of text)                                  |
+| `multi_column_pages`                                              | Pages where most lines contain a wide horizontal gap (multi-column layout, ATS risk)       |
+| `images`                                                          | Embedded images (photos, graphics, text rendered as images)                                |
+| `last_page_fill`                                                  | How full the last page is (a mostly empty extra page suggests the resume could be trimmed) |
+| `contact_on_first_page`                                           | Email / phone / LinkedIn present on the first page                                         |
+| `date_styles`                                                     | Date formats in use. More than one means the formatting is inconsistent                    |
 
 These are heuristics on extracted text positions, so they serve as **facts for the model to weigh**, not as direct deductions.
 
@@ -89,22 +89,22 @@ These are heuristics on extracted text positions, so they serve as **facts for t
 
 The model receives the resume text with line breaks kept, the layout signals and the candidate's years of experience. It scores six dimensions from 0 to 10 (10 exemplary, 7 good, 5 average, 3 poor) and is asked to be strict, so most resumes land between 4 and 8:
 
-| Dimension | Weight | What is assessed |
-|---|---|---|
-| **Conciseness** | 25% | To the point, no fluff: generic summaries, buzzwords, repetition, filler, exhaustive tool lists, irrelevant or outdated detail, excessive length |
-| **Structure** | 20% | Standard sections in a logical order; reverse-chronological; each role has title, organization and dates; important information first |
-| **Readability** | 20% | Easy to skim: bullets over paragraphs, bullets of 1–2 lines, sensible density and white space, clear heading hierarchy |
-| **Impact** | 20% | Achievements with outcomes, scope and numbers vs. lists of duties |
-| **Consistency** | 10% | Date formats, tense, punctuation, capitalization; typos and grammar |
-| **ATS-friendliness** | 5% | Real text, standard headings, no critical content in images or complex layouts |
+| Dimension            | Weight | What is assessed                                                                                                                                 |
+| -------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Conciseness**      | 25%    | To the point, no fluff: generic summaries, buzzwords, repetition, filler, exhaustive tool lists, irrelevant or outdated detail, excessive length |
+| **Structure**        | 20%    | Standard sections in a logical order; reverse-chronological; each role has title, organization and dates; important information first            |
+| **Readability**      | 20%    | Easy to skim: bullets over paragraphs, bullets of 1–2 lines, sensible density and white space, clear heading hierarchy                           |
+| **Impact**           | 20%    | Achievements with outcomes, scope and numbers vs. lists of duties                                                                                |
+| **Consistency**      | 10%    | Date formats, tense, punctuation, capitalization; typos and grammar                                                                              |
+| **ATS-friendliness** | 5%     | Real text, standard headings, no critical content in images or complex layouts                                                                   |
 
 **Length expectation** (part of conciseness). Shorter resumes with well described details are preferred, and some leeway is given to senior candidates:
 
-| Experience | Expected length |
-|---|---|
-| < 5 years | 1 page |
-| 5–10 years | up to 2 pages |
-| 10+ years | 2 pages ideal, 3 acceptable only if dense with relevant detail |
+| Experience | Expected length                                                |
+| ---------- | -------------------------------------------------------------- |
+| < 5 years  | 1 page                                                         |
+| 5–10 years | up to 2 pages                                                  |
+| 10+ years  | 2 pages ideal, 3 acceptable only if dense with relevant detail |
 
 Fluff and repetition are penalized more heavily than length alone. The model also returns a `length_verdict` (`too_short`, `appropriate`, `slightly_long`, `too_long`).
 
@@ -136,12 +136,12 @@ The UI and the CSV export show `score`, `fitScore` and `presentationScore` separ
 
 ## 5. Caching and re-scoring
 
-| Step | Cache key | Re-run when |
-|---|---|---|
-| Text + segmentation + layout | PDF hash + extractor version | PDF changes or extractor logic changes |
-| Profile | resume text + model | resume text or model changes |
-| Evaluation | resume + cover letter + rubric + hiring guidelines + prompt/schema version + model | any of those inputs changes |
-| Presentation | resume + cover letter + prompt version + model | any of those inputs changes; rubric edits do not invalidate it |
+| Step                         | Cache key                                                                          | Re-run when                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Text + segmentation + layout | PDF hash + extractor version                                                       | PDF changes or extractor logic changes                         |
+| Profile                      | resume text + model                                                                | resume text or model changes                                   |
+| Evaluation                   | resume + cover letter + rubric + hiring guidelines + prompt/schema version + model | any of those inputs changes                                    |
+| Presentation                 | resume + cover letter + prompt version + model                                     | any of those inputs changes; rubric edits do not invalidate it |
 
 Editing the rubric reuses the text, profile and presentation caches, re-runs evaluation for the changed rubric, and reranks the shortlist. Reranking is not cached and makes a model call when the shortlist has at least two candidates.
 
