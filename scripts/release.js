@@ -146,7 +146,10 @@ const msgFile = join(mkdtempSync(join(tmpdir(), 'release-')), 'msg.txt');
 writeFileSync(msgFile, message);
 
 sh('git add package.json');
-sh(`git commit -m "chore(release): ${tag}"`);
+// The version may already be committed if a previous release attempt failed after bumping it.
+if (sh('git diff --cached --name-only')) {
+  sh(`git commit -m "chore(release): ${tag}"`);
+}
 sh(`git tag -a ${tag} -F "${msgFile}"`);
 execSync(`git push origin ${branch} --follow-tags`, { stdio: 'inherit' });
 
