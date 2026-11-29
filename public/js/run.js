@@ -6,6 +6,7 @@ let data;
 let sort = { key: 'rank', asc: true };
 const selected = new Set();
 let editing = null;
+const cursor = rowCursor('#table tbody tr[data-id]');
 
 header([{ label: 'Analysis' }]);
 $('#export').href = `/api/runs/${id}/export.csv`;
@@ -42,38 +43,84 @@ function renderControls() {
   const { meta, results } = data;
   const running = meta.status === 'running';
   const stopped = meta.status === 'stopped' || meta.status === 'error';
-  $('#stop').hidden = !running;
-  $('#resume').hidden = !stopped;
+  // Keep a pending transition until the server confirms it.
+  if ((['stopping', 'cancelling'].includes(pending) && !running) || (pending === 'starting' && running)) pending = null;
+  setToggle(pending || (running ? 'running' : stopped ? (meta.rubricChanged ? 'restart' : 'stopped') : null));
+  $('#run-cancel').hidden = !(running || meta.status === 'stopped');
+  $('#run-cancel').disabled = !!pending;
   if (running && data.progress) renderProgress(data.progress);
-  if (meta.status === 'stopped') {
+  if (meta.status === 'stopped' || meta.status === 'cancelled') {
     const done = results.candidates.filter((c) => c.status === 'done').length;
     $('#progress-panel').hidden = false;
-    $('#progress-stage').textContent = meta.interrupted ? 'Interrupted (server restarted)' : 'Stopped';
+    $('#progress-stage').textContent = meta.status === 'cancelled' ? 'Cancelled' : meta.interrupted ? 'Paused (server restarted)' : 'Paused';
     $('#progress-count').textContent = `${done}/${meta.total}`;
     $('#progress-bar').style.width = `${(done / meta.total) * 95}%`;
-    $('#progress-msg').textContent = 'Resume to analyze the remaining resumes. Finished ones are kept.';
+    $('#progress-msg').textContent =
+      meta.status === 'cancelled'
+        ? 'This run was cancelled. Finished results are kept; edit the rubric to re-score them.'
+        : meta.rubricChanged
+          ? 'Rubric changed — Restart re-evaluates every candidate from the beginning with the new rubric.'
+          : 'Resume to analyze the remaining resumes. Finished ones are kept. Editing the rubric will restart evaluation from the beginning.';
   }
 }
 
-$('#stop').addEventListener('click', async () => {
-  $('#stop').disabled = true;
+// Single run control. The label shows the action, the dot shows the current state.
+let pending = null;
+let toggleState = null;
+const TOGGLE = {
+  running: { label: 'Pause', title: 'Analysis is running — click to pause (s)', cls: 'is-running' },
+  stopping: { label: 'Pausing…', title: 'Finishing in-flight resumes', cls: 'is-busy', disabled: true },
+  cancelling: { label: 'Cancelling…', title: 'Cancelling the run', cls: 'is-busy', disabled: true },
+  starting: { label: 'Starting…', title: 'Starting analysis', cls: 'is-busy', disabled: true },
+  stopped: { label: '▶ Resume', title: 'Analysis is paused — click to resume (r)', cls: 'primary', icon: false },
+  restart: { label: '↻ Restart', title: 'Rubric changed — re-evaluate all candidates from the beginning (r)', cls: 'primary', icon: false },
+};
+function setToggle(state) {
+  toggleState = state;
+  const b = $('#run-toggle');
+  const s = TOGGLE[state];
+  b.hidden = !s;
+  if (!s) return;
+  b.className = s.cls;
+  b.disabled = !!s.disabled;
+  b.title = s.title;
+  b.innerHTML = `${s.icon === false ? '' : '<span class="dot"></span>'}${s.label}`;
+}
+
+$('#run-toggle').addEventListener('click', async () => {
+  const start = toggleState === 'stopped' || toggleState === 'restart';
+  if (toggleState !== 'running' && !start) return;
+  pending = start ? 'starting' : 'stopping';
+  renderControls();
   try {
-    await api(`/api/runs/${id}/stop`, { method: 'POST' });
+    await api(`/api/runs/${id}/${start ? 'resume' : 'stop'}`, { method: 'POST' });
+    if (start) {
+      await load();
+      watch();
+    }
   } catch (err) {
+    pending = null;
     alert(err.message);
-  }
-  $('#stop').disabled = false;
-});
-$('#resume').addEventListener('click', async () => {
-  $('#resume').disabled = true;
-  try {
-    await api(`/api/runs/${id}/resume`, { method: 'POST' });
     await load();
-    watch();
-  } catch (err) {
-    alert(err.message);
   }
-  $('#resume').disabled = false;
+});
+
+$('#run-cancel').addEventListener('click', async () => {
+  if (!confirm('Cancel this run? It cannot be resumed afterwards. Finished results are kept.')) return;
+  const wasRunning = data.meta.status === 'running';
+  pending = 'cancelling';
+  renderControls();
+  try {
+    await api(`/api/runs/${id}/cancel`, { method: 'POST' });
+    if (!wasRunning) {
+      pending = null;
+      await load();
+    }
+  } catch (err) {
+    pending = null;
+    alert(err.message);
+    await load();
+  }
 });
 
 function renderStats() {
@@ -279,20 +326,24 @@ $('#rubric-cancel').addEventListener('click', () => {
 $('#rubric-save').addEventListener('click', async () => {
   for (const k of ['must_have', 'nice_to_have', 'dealbreakers']) editing[k] = editing[k].filter((c) => c.description.trim());
   if (!editing.must_have.length) return alert('Add at least one must-have criterion.');
-  if (!confirm('Re-score all candidates with the updated rubric? This re-runs the evaluation step (profiles are reused).')) return;
+  const paused = data.meta.status === 'stopped';
+  const msg = paused
+    ? 'Save the updated rubric? The run stays paused; Restart will re-evaluate every candidate from the beginning (profiles are reused).'
+    : 'Re-score all candidates with the updated rubric? This re-runs the evaluation step (profiles are reused).';
+  if (!confirm(msg)) return;
   try {
     await api(`/api/runs/${id}/rubric`, { method: 'PUT', body: JSON.stringify(editing) });
     editing = null;
     ['#rubric-edit', '#rubric-save', '#rubric-cancel'].forEach((s) => ($(s).hidden = s !== '#rubric-edit'));
     await load();
-    watch();
+    if (!paused) watch();
   } catch (err) {
     alert(err.message);
   }
 });
 
 // ---------- Live progress ----------
-const STAGES = { rubric: 'Building rubric', analyze: 'Analyzing resumes', rerank: 'Comparing top candidates', done: 'Complete', error: 'Failed', stopped: 'Stopped' };
+const STAGES = { rubric: 'Building rubric', analyze: 'Analyzing resumes', rerank: 'Comparing top candidates', done: 'Complete', error: 'Failed', stopped: 'Paused', cancelled: 'Cancelled' };
 let es = null;
 function renderProgress(p) {
   $('#progress-panel').hidden = false;
@@ -313,10 +364,10 @@ function watch() {
     const p = JSON.parse(e.data);
     if (p.stage === 'idle') return source.close();
     renderProgress(p);
-    if (p.stage === 'done' || p.stage === 'error' || p.stage === 'stopped') {
+    if (p.stage === 'done' || p.stage === 'error' || p.stage === 'stopped' || p.stage === 'cancelled') {
       source.close();
       await load();
-      if (p.stage !== 'stopped') setTimeout(() => ($('#progress-panel').hidden = true), 2500);
+      if (p.stage === 'done' || p.stage === 'error') setTimeout(() => ($('#progress-panel').hidden = true), 2500);
     } else if (Date.now() - lastReload > 4000) {
       lastReload = Date.now();
       load();
@@ -336,7 +387,6 @@ addEventListener('pageshow', async (e) => {
 });
 
 // ---------- Keyboard ----------
-const cursor = rowCursor('#table tbody tr[data-id]');
 const onRanking = () => tabs[0].classList.contains('active') && !editing;
 const nav = (delta) => (onRanking() ? cursor.move(delta) : pageScroll(delta, 0.3));
 const withRow = (fn) => () => {
@@ -359,7 +409,7 @@ initKeys([
   { keys: 'h', desc: 'previous tab', hint: true, run: () => showTab(tabs[Math.max(0, tabs.findIndex((t) => t.classList.contains('active')) - 1)]) },
   { keys: 'l', desc: 'next tab', hint: true, run: () => showTab(tabs[Math.min(tabs.length - 1, tabs.findIndex((t) => t.classList.contains('active')) + 1)]) },
   { keys: 'e', desc: 'edit rubric', run: () => { showTab(tabs[1]); if (!$('#rubric-edit').hidden) $('#rubric-edit').click(); } },
-  { keys: 's', desc: 'stop analysis', run: () => !$('#stop').hidden && $('#stop').click() },
-  { keys: 'r', desc: 'resume analysis', run: () => !$('#resume').hidden && $('#resume').click() },
+  { keys: 's', desc: 'pause analysis', run: () => toggleState === 'running' && $('#run-toggle').click() },
+  { keys: 'r', desc: 'resume / restart analysis', run: () => ['stopped', 'restart'].includes(toggleState) && $('#run-toggle').click() },
   { keys: 'u', desc: 'back to all analyses', hint: true, run: () => (location.href = '/') },
 ]);

@@ -70,7 +70,7 @@ async function loadRuns() {
       (r) => `<tr data-id="${r.id}">
         <td><a href="/run?id=${r.id}"><b>${esc(r.name || r.title || 'Untitled')}</b></a>${r.name && r.title ? `<div class="small muted">${esc(r.title)}</div>` : ''}</td>
         <td class="muted">${fmtDate(r.createdAt)}</td>
-        <td>${r.status === 'running' ? `<span class="badge maybe">Running ${r.progress ? `${r.progress.done}/${r.progress.total}` : ''}</span>` : r.status === 'stopped' ? `<span class="badge maybe" title="${r.interrupted ? 'Interrupted by server restart' : 'Stopped'}">Stopped ${r.analyzed}/${r.total}</span>` : r.status === 'error' ? `<span class="badge no" title="${esc(r.error)}">Error</span>` : '<span class="badge strong_yes">Done</span>'}</td>
+        <td>${r.status === 'running' ? `<span class="badge maybe">Running ${r.progress ? `${r.progress.done}/${r.progress.total}` : ''}</span>` : r.status === 'stopped' ? `<span class="badge maybe" title="${r.interrupted ? 'Interrupted by server restart' : 'Paused'}">Paused ${r.analyzed}/${r.total}</span>` : r.status === 'cancelled' ? `<span class="badge no">Cancelled ${r.analyzed}/${r.total}</span>` : r.status === 'error' ? `<span class="badge no" title="${esc(r.error)}">Error</span>` : '<span class="badge strong_yes">Done</span>'}</td>
         <td>${r.analyzed}/${r.total}</td>
         <td>${r.top.map((t) => `<span class="tag">${esc(t.name)} <b style="color:${scoreColor(t.score)}">${Math.round(t.score)}</b></span>`).join('')}</td>
         <td style="text-align:right"><button class="danger small" data-del="${r.id}">Delete</button></td>

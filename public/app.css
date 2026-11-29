@@ -55,6 +55,12 @@ button, .btn {
 button.primary, .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 button.danger { color: var(--red); }
 button:disabled { opacity: .5; cursor: not-allowed; }
+#run-toggle { display: inline-flex; align-items: center; gap: 8px; min-width: 120px; justify-content: center; }
+#run-toggle[hidden] { display: none; }
+#run-toggle .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+#run-toggle.is-running .dot { background: var(--green); animation: run-pulse 1.2s ease-in-out infinite; }
+#run-toggle.is-busy .dot { animation: run-pulse .6s ease-in-out infinite; }
+@keyframes run-pulse { 50% { opacity: .25; } }
 button:hover:not(:disabled), .btn:hover { filter: brightness(.97); }
 
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }

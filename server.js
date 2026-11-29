@@ -181,6 +181,14 @@ route('POST', '/api/runs/:id/stop', async (req, res, { id }) => {
   }
 });
 
+route('POST', '/api/runs/:id/cancel', async (req, res, { id }) => {
+  try {
+    send(res, 200, await stopRun(id, { cancel: true }));
+  } catch (err) {
+    send(res, 409, { error: String(err.message || err) });
+  }
+});
+
 route('POST', '/api/runs/:id/resume', async (req, res, { id }) => {
   try {
     send(res, 200, await resumeRun(id));

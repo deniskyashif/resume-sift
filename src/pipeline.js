@@ -16,8 +16,8 @@ const TEXT_VERSION = 2;
 const EVAL_VERSION = 3;
 const PRESENTATION_VERSION = 1;
 
-const active = new Map(); // runId -> { emitter, progress, controller }
-const FINISHED = ['done', 'error', 'stopped'];
+const active = new Map(); // runId -> { emitter, progress, controller, cancel }
+const FINISHED = ['done', 'error', 'stopped', 'cancelled'];
 
 export function getProgress(id) {
   return active.get(id)?.progress ?? null;
@@ -114,10 +114,11 @@ function launch(id, meta, opts) {
 }
 
 async function markStopped(id, meta) {
-  meta.status = 'stopped';
-  meta.stoppedAt = new Date().toISOString();
+  const cancelled = active.get(id)?.cancel;
+  meta.status = cancelled ? 'cancelled' : 'stopped';
+  meta[cancelled ? 'cancelledAt' : 'stoppedAt'] = new Date().toISOString();
   await saveMeta(id, meta);
-  emit(id, { stage: 'stopped', message: 'Stopped' });
+  emit(id, { stage: meta.status, message: cancelled ? 'Cancelled' : 'Paused' });
 }
 
 // Shared by start, resume and re-score. `prior` holds candidates from an earlier (partial) pass:
@@ -148,8 +149,9 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
     if (!force && Date.now() - lastSave < 2000) return;
     lastSave = Date.now();
     // Keep untouched prior candidates in the partial file so a stop never loses earlier results.
+    // Results scored with a different rubric are stale and dropped.
     const seen = new Set(candidates.map((c) => c.path));
-    const rest = prior.filter((c) => !seen.has(c.path) && files.includes(c.path));
+    const rest = prior.filter((c) => !seen.has(c.path) && files.includes(c.path) && (c.status !== 'done' || c.rubricKey === rubricKey));
     await saveResults(id, { candidates: rankCandidates([...candidates, ...rest]), partial: true });
   };
 
@@ -235,6 +237,7 @@ export async function startRun({ jobPrompt, folder, name }) {
     createdAt: new Date().toISOString(),
     status: 'running',
     total: files.length,
+    files,
     error: null,
   };
   await saveMeta(id, meta);
@@ -242,11 +245,33 @@ export async function startRun({ jobPrompt, folder, name }) {
   return meta;
 }
 
-export async function stopRun(id) {
+// Every file the run covers: the original list, anything already analyzed, and the folder's current PDFs.
+async function runFiles(meta, prior) {
+  const known = [...(meta.files || []), ...prior.map((c) => c.path).filter(Boolean)];
+  let inFolder = [];
+  try {
+    inFolder = await listPdfs(meta.folder);
+  } catch {
+    // Folder is gone; use what we know about.
+  }
+  return [...new Set([...known, ...inFolder])];
+}
+
+export async function stopRun(id, { cancel = false } = {}) {
   const a = active.get(id);
-  if (!a || FINISHED.includes(a.progress.stage)) throw new Error('Run is not in progress');
+  if (!a || FINISHED.includes(a.progress.stage)) {
+    // A paused run can be cancelled directly.
+    const meta = cancel && (await getMeta(id));
+    if (meta?.status !== 'stopped') throw new Error('Run is not in progress');
+    meta.status = 'cancelled';
+    meta.cancelledAt = new Date().toISOString();
+    delete meta.rubricChanged;
+    await saveMeta(id, meta);
+    return { ok: true };
+  }
+  a.cancel = cancel;
   a.controller.abort();
-  emit(id, { message: 'Stopping…' });
+  emit(id, { message: cancel ? 'Cancelling…' : 'Pausing…' });
   return { ok: true };
 }
 
@@ -256,37 +281,50 @@ export async function resumeRun(id) {
   const meta = await getMeta(id);
   if (!meta) throw new Error('Run not found');
   if (meta.status === 'done') throw new Error('Run is already complete');
+  if (meta.status === 'cancelled') throw new Error('Run was cancelled');
   const [rubric, results] = await Promise.all([getRubric(id), getResults(id)]);
   const prior = results.candidates;
-  let files = prior.map((c) => c.path).filter(Boolean);
-  try {
-    files = [...new Set([...files, ...(await listPdfs(meta.folder))])];
-  } catch {
-    // Folder is gone; resume what we know about.
-  }
+  const files = await runFiles(meta, prior);
   if (!files.length) throw new Error('No files to process');
+  meta.files = files;
   meta.status = 'running';
   meta.error = null;
   meta.total = files.length;
   delete meta.interrupted;
+  const restart = meta.rubricChanged;
+  delete meta.rubricChanged;
   await saveMeta(id, meta);
-  launch(id, meta, { files, rubric, prior, message: 'Resuming…' });
+  launch(id, meta, { files, rubric, prior, message: restart ? 'Re-evaluating all candidates with the updated rubric…' : 'Resuming…' });
   return meta;
 }
 
 // Re-score an existing run after the rubric is edited. Profiles are reused from cache.
+// A paused run stays paused: the new rubric applies when it is restarted, from the beginning.
 export async function rescoreRun(id, rubric) {
   if (isActive(id)) throw new Error('Run is still in progress');
   const meta = await getMeta(id);
   const old = await getResults(id);
-  const files = old.candidates.map((c) => c.path).filter(Boolean);
+  const files = await runFiles(meta, old.candidates);
+  if (!files.length) throw new Error('No files to process');
   await saveRubric(id, rubric);
+  meta.title = rubric.title;
+  meta.files = files;
+  meta.total = files.length;
+  // Old scores no longer apply and failed files get a fresh set of attempts.
+  const errors = old.candidates.filter((c) => c.status !== 'done').map((c) => ({ ...c, attempts: 0 }));
+  if (meta.status === 'stopped') {
+    // Drop the stale scores now; the run stays paused until it is restarted.
+    meta.rubricChanged = true;
+    await saveResults(id, { candidates: rankCandidates(errors), partial: true });
+    await saveMeta(id, meta);
+    return meta;
+  }
   meta.status = 'running';
   meta.error = null;
-  meta.title = rubric.title;
   meta.presentationWeight = PRESENTATION_WEIGHT;
+  delete meta.interrupted;
   await saveMeta(id, meta);
-  launch(id, meta, { files, rubric, prior: old.candidates, message: 'Re-scoring with updated rubric…' });
+  launch(id, meta, { files, rubric, prior: errors, message: 'Re-scoring with updated rubric…' });
   return meta;
 }
 
