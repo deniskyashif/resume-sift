@@ -6,80 +6,10 @@
   <title>Analysis – ResumeSift</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/app.css">
+  <script type="importmap">{ "imports": { "preact": "/vendor/preact.mjs", "preact/hooks": "/vendor/preact-hooks.mjs", "htm": "/vendor/htm.mjs" } }</script>
 </head>
 <body>
-<main>
-  <div class="row" style="margin-bottom:16px">
-    <div>
-      <h1 id="title">Loading…</h1>
-      <div class="muted small" id="subtitle"></div>
-    </div>
-    <div class="spacer"></div>
-    <button id="run-toggle" hidden></button>
-    <button id="run-cancel" class="danger" hidden title="Cancel this run for good (finished results are kept)">✕ Cancel run</button>
-    <a class="btn" id="export">⬇ Export CSV</a>
-  </div>
-
-  <section class="panel" id="progress-panel" hidden>
-    <div class="row"><b id="progress-stage"></b><span class="spacer"></span><span id="progress-count" class="muted"></span></div>
-    <div class="progress" style="margin:10px 0"><i id="progress-bar" style="width:0"></i></div>
-    <div class="small muted" id="progress-msg"></div>
-  </section>
-  <div id="run-error"></div>
-
-  <div class="grid cols-4" id="stats"></div>
-
-  <div class="tabs" style="margin-top:20px">
-    <button data-tab="ranking" class="active">Ranking</button>
-    <button data-tab="rubric">Rubric</button>
-    <button data-tab="job">Job description</button>
-  </div>
-
-  <section data-panel="ranking">
-    <div class="panel">
-      <div class="row" style="margin-bottom:12px">
-        <input type="search" id="q" placeholder="Search name, role, skills…" style="max-width:320px">
-        <label class="check">Min score <input type="number" id="min" value="0" min="0" max="100" style="width:72px"></label>
-        <select id="rec" style="width:auto">
-          <option value="">All recommendations</option>
-          <option value="strong_yes">Strong yes</option>
-          <option value="yes">Yes +</option>
-          <option value="maybe">Maybe +</option>
-        </select>
-        <select id="review-filter" style="width:auto">
-          <option value="">All reviews</option>
-          <option value="yes">My review: Yes</option>
-          <option value="maybe">My review: Maybe</option>
-          <option value="no">My review: No</option>
-          <option value="yes,maybe">My review: Yes + Maybe</option>
-          <option value="none">Not reviewed yet</option>
-        </select>
-        <label class="check"><input type="checkbox" id="hide-dq" checked> Hide disqualified</label>
-        <label class="check"><input type="checkbox" id="show-errors"> Show failed</label>
-        <span id="count" class="muted small"></span>
-        <span class="spacer"></span>
-        <button id="compare" class="primary" disabled>Compare (0)</button>
-      </div>
-      <div id="table"></div>
-    </div>
-  </section>
-
-  <section data-panel="rubric" hidden>
-    <div class="panel">
-      <div class="row"><h2 style="margin:0">Evaluation rubric</h2><span class="spacer"></span>
-        <button id="rubric-edit">✎ Edit</button>
-        <button id="rubric-save" class="primary" hidden>Save & re-score</button>
-        <button id="rubric-cancel" hidden>Cancel</button>
-      </div>
-      <p class="muted small">Score = weighted share of criteria met (met = 1, partial = 0.5). Nice-to-have criteria count at half weight. Triggered dealbreakers disqualify a candidate.</p>
-      <div id="rubric"></div>
-    </div>
-  </section>
-
-  <section data-panel="job" hidden>
-    <div class="panel"><pre id="job" style="white-space:pre-wrap;margin:0;font-family:inherit"></pre></div>
-  </section>
-</main>
+<div id="app"></div>
 <script type="module" src="/js/run.js"></script>
 </body>
 </html>

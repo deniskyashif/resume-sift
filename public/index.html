@@ -6,50 +6,10 @@
   <title>ResumeSift</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/app.css">
+  <script type="importmap">{ "imports": { "preact": "/vendor/preact.mjs", "preact/hooks": "/vendor/preact-hooks.mjs", "htm": "/vendor/htm.mjs" } }</script>
 </head>
 <body>
-<main>
-  <div id="config-warning"></div>
-  <section class="panel">
-    <h1>New analysis</h1>
-    <p class="muted">Describe the position and its requirements. Resumes will be scored against a rubric generated from this text.</p>
-    <form id="new-run">
-      <div style="margin-bottom:14px">
-        <label for="name">Run name <span class="muted small">(optional)</span></label>
-        <input type="text" id="name" placeholder="e.g. Senior Backend Engineer – Q1 hiring">
-      </div>
-      <div style="margin-bottom:14px">
-        <label for="prompt">Position requirements</label>
-        <textarea id="prompt" required placeholder="We are hiring a Senior Backend Engineer...
-Must have:
-- 5+ years of experience with Python or Go
-- Experience designing distributed systems
-Nice to have:
-- Kubernetes, AWS
-..."></textarea>
-      </div>
-      <label>Resumes</label>
-      <div class="row" style="margin-bottom:10px">
-        <label class="check"><input type="radio" name="source" value="folder" checked> Server folder</label>
-        <label class="check"><input type="radio" name="source" value="upload"> Upload PDFs</label>
-      </div>
-      <div id="src-folder"><input type="text" id="folder"></div>
-      <div id="src-upload" hidden>
-        <div class="dropzone" id="dropzone">Drop PDF files here or click to choose<input type="file" id="files" accept="application/pdf" multiple hidden></div>
-        <div id="file-list" class="small muted" style="margin-top:6px"></div>
-      </div>
-      <div class="row" style="margin-top:16px">
-        <button class="primary" type="submit" id="start">▶ Start analysis</button>
-        <span id="form-status" class="muted"></span>
-      </div>
-    </form>
-  </section>
-
-  <section class="panel">
-    <h2>Previous analyses</h2>
-    <div id="runs"><div class="empty">Loading…</div></div>
-  </section>
-</main>
+<div id="app"></div>
 <script type="module" src="/js/index.js"></script>
 </body>
 </html>

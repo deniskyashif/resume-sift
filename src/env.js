@@ -28,7 +28,9 @@ RERANK_TOP=15
 PRESENTATION_WEIGHT=0.15
 `;
 
+/** @param {string} text */
 function parseEnv(text) {
+  /** @type {Record<string, string>} */
   const out = {};
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -50,7 +52,7 @@ if (!existsSync(ENV_FILE)) {
     else writeFileSync(ENV_FILE, ENV_TEMPLATE);
     console.log(`Created ${ENV_FILE}. Fill in your Azure OpenAI settings and restart.`);
   } catch (err) {
-    console.warn(`Could not create ${ENV_FILE}: ${err.message}`);
+    console.warn(`Could not create ${ENV_FILE}: ${err instanceof Error ? err.message : err}`);
   }
 }
 

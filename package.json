@@ -6,13 +6,17 @@
     "start": "node --env-file-if-exists=.env server.js",
     "prepare": "git config core.hooksPath .githooks || true",
     "build": "bun scripts/build.js",
-    "release": "bun scripts/release.js"
+    "release": "bun scripts/release.js",
+    "typecheck": "tsc -p jsconfig.json",
+    "vendor": "node scripts/vendor.js"
   },
   "type": "module",
   "engines": {
     "node": ">=22.13.0"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.23",
     "openai": "^7.65.0",
     "pdfjs-dist": "^6.5.438"
   },
@@ -21,5 +25,11 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/deniskyashif/resume-sift.git"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "htm": "^3.1.1",
+    "preact": "^11.2.0",
+    "typescript": "^7.0.2"
   }
 }

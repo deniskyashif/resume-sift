@@ -1,9 +1,16 @@
 import { completeJSON } from './azure.js';
 import { rubricSchema, profileSchema, evaluationSchema, presentationSchema, rerankSchema } from './schemas.js';
 
+/** @typedef {import('./types.js').Rubric} Rubric */
+/** @typedef {import('./types.js').Profile} Profile */
+/** @typedef {import('./types.js').Evaluation} Evaluation */
+/** @typedef {import('./types.js').Presentation} Presentation */
+/** @typedef {import('./types.js').DoneCandidate} DoneCandidate */
+
 const MAX_RESUME_CHARS = 30000;
 const MAX_COVER_CHARS = 8000;
 
+/** @param {string} jobPrompt @returns {Promise<Rubric>} */
 export async function buildRubric(jobPrompt) {
   const rubric = await completeJSON({
     schemaName: 'rubric',
@@ -20,6 +27,7 @@ export async function buildRubric(jobPrompt) {
   return rubric;
 }
 
+/** @param {string} resumeText @returns {Promise<Profile>} */
 export async function extractProfile(resumeText) {
   return completeJSON({
     schemaName: 'profile',
@@ -33,6 +41,10 @@ export async function extractProfile(resumeText) {
   });
 }
 
+/**
+ * @param {{ rubric: Rubric, profile: Profile, resumeText: string, coverLetterText: string, guidelines: string }} input
+ * @returns {Promise<Evaluation>}
+ */
 export async function evaluateCandidate({ rubric, profile, resumeText, coverLetterText, guidelines }) {
   const criteria = [
     ...rubric.must_have.map((c) => ({ ...c, type: 'must_have' })),
@@ -80,6 +92,10 @@ Rules:
   });
 }
 
+/**
+ * @param {{ resumeText: string, layout: object | null, years: number, coverLetterText: string }} input
+ * @returns {Promise<Presentation>}
+ */
 export async function assessPresentation({ resumeText, layout, years, coverLetterText }) {
   return completeJSON({
     schemaName: 'presentation',
@@ -113,6 +129,10 @@ Be calibrated and strict: most resumes should land between 4 and 8. Ignore name,
   });
 }
 
+/**
+ * @param {{ rubric: Rubric, candidates: DoneCandidate[] }} input
+ * @returns {Promise<{ ranking: { id: string, rationale: string }[] }>}
+ */
 export async function rerankTop({ rubric, candidates }) {
   return completeJSON({
     schemaName: 'rerank',

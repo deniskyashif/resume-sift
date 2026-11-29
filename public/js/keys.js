@@ -1,116 +1,147 @@
-const isTyping = (el) => el && (el.isContentEditable || el.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select'));
+// Vi-style keyboard shortcuts: a hint bar, a `?` help dialog and multi-key sequences such as `gg` and `dd`.
+import { html, render, useEffect, useState } from './lib/html.js';
 
+/**
+ * @typedef {object} KeyBinding
+ * @property {string} keys Key or key sequence (`ev.key` values concatenated).
+ * @property {string} desc
+ * @property {string} [label] Shown instead of `keys`.
+ * @property {boolean} [hint] Show in the hint bar.
+ * @property {(ev: KeyboardEvent) => void} run
+ */
+
+/** @type {KeyBinding[]} */
 let bindings = [];
-let hintBar;
-let helpEl;
+let helpOpen = false;
 let pending = '';
+/** @type {ReturnType<typeof setTimeout> | undefined} */
 let pendingTimer;
+/** @type {HTMLElement | null} */
+let root = null;
 
+/** @param {EventTarget | null} el */
+const isTyping = (el) =>
+  el instanceof HTMLElement &&
+  (el.isContentEditable || el.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select'));
+
+/** @param {{ k: string }} props */
+const Kbd = ({ k }) => html`<kbd>${k}</kbd>`;
+
+function KeyUi() {
+  return html`
+    <div class="kb-hints">
+      ${bindings.filter((b) => b.hint).map((b) => html`<span><${Kbd} k=${b.label || b.keys} /> ${b.desc}</span>`)}
+      <span><${Kbd} k="?" /> help</span>
+    </div>
+    <div class="kb-help" hidden=${!helpOpen} onClick=${(/** @type {MouseEvent} */ e) => e.target === e.currentTarget && toggleHelp(false)}>
+      ${helpOpen &&
+      html`<div class="kb-help-box" role="dialog" aria-label="Keyboard shortcuts">
+        <h2>Keyboard shortcuts</h2>
+        <table>
+          ${bindings.map((b) => html`<tr><td><${Kbd} k=${b.label || b.keys} /></td><td>${b.desc}</td></tr>`)}
+          <tr><td><${Kbd} k="Esc" /></td><td>Leave input / close this help</td></tr>
+          <tr><td><${Kbd} k="?" /></td><td>Toggle this help</td></tr>
+        </table>
+      </div>`}
+    </div>
+  `;
+}
+
+const draw = () => root && render(html`<${KeyUi} />`, root);
+
+function toggleHelp(show = !helpOpen) {
+  helpOpen = show;
+  draw();
+}
+
+/** @param {KeyboardEvent} ev */
+function onKeyDown(ev) {
+  if (ev.key === 'Escape') {
+    if (helpOpen) return toggleHelp(false);
+    if (isTyping(ev.target)) /** @type {HTMLElement} */ (ev.target).blur();
+    pending = '';
+    return;
+  }
+  if (isTyping(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey || ev.key === 'Shift') return;
+  if (ev.key === '?') {
+    ev.preventDefault();
+    return toggleHelp();
+  }
+  if (helpOpen) return;
+
+  const seq = pending + ev.key;
+  const exact = bindings.find((b) => b.keys === seq);
+  const prefix = bindings.some((b) => b.keys.length > seq.length && b.keys.startsWith(seq));
+  clearTimeout(pendingTimer);
+  if (prefix) {
+    pending = seq;
+    pendingTimer = setTimeout(() => (pending = ''), 800);
+    ev.preventDefault();
+    return;
+  }
+  pending = '';
+  const hit = exact || bindings.find((b) => b.keys === ev.key);
+  if (hit) {
+    ev.preventDefault();
+    hit.run(ev);
+  }
+}
+
+/**
+ * Registers the page's shortcuts. Call on every render so the handlers see the latest state.
+ * @param {KeyBinding[]} list
+ */
+export function useKeys(list) {
+  bindings = list;
+  useEffect(() => {
+    if (!root) {
+      root = document.createElement('div');
+      document.body.append(root);
+      document.addEventListener('keydown', onKeyDown);
+    }
+    draw();
+  });
+}
+
+/** @param {number} dir @param {number} [amount] Fraction of the viewport height. */
 export function pageScroll(dir, amount = 0.5) {
   scrollBy({ top: dir * innerHeight * amount, behavior: 'smooth' });
 }
 
-function kbd(k) {
-  return `<kbd>${k.replace(/</g, '&lt;')}</kbd>`;
-}
-
-function renderHints() {
-  hintBar.innerHTML =
-    bindings
-      .filter((b) => b.hint)
-      .map((b) => `<span>${kbd(b.label || b.keys)} ${b.desc}</span>`)
-      .join('') + `<span>${kbd('?')} help</span>`;
-}
-
-function toggleHelp(show = helpEl.hidden) {
-  helpEl.hidden = !show;
-  if (show) {
-    helpEl.innerHTML = `<div class="kb-help-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Keyboard shortcuts</h2><table>${bindings
-      .map((b) => `<tr><td>${kbd(b.label || b.keys)}</td><td>${b.desc}</td></tr>`)
-      .join('')}<tr><td>${kbd('Esc')}</td><td>Leave input / close this help</td></tr><tr><td>${kbd('?')}</td><td>Toggle this help</td></tr></table></div>`;
-  }
-}
-
-export function setKeys(list) {
-  bindings = list;
-  if (!hintBar) return;
-  renderHints();
-}
-
-export function initKeys(list) {
-  hintBar = document.createElement('div');
-  hintBar.className = 'kb-hints';
-  helpEl = document.createElement('div');
-  helpEl.className = 'kb-help';
-  helpEl.hidden = true;
-  helpEl.addEventListener('click', (e) => e.target === helpEl && toggleHelp(false));
-  document.body.append(hintBar, helpEl);
-  setKeys(list);
-
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') {
-      if (!helpEl.hidden) return toggleHelp(false);
-      if (isTyping(ev.target)) ev.target.blur();
-      pending = '';
-      return;
-    }
-    if (isTyping(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    if (ev.key === 'Shift') return;
-    if (ev.key === '?') {
-      ev.preventDefault();
-      return toggleHelp();
-    }
-    if (!helpEl.hidden) return;
-
-    const seq = pending + ev.key;
-    const exact = bindings.find((b) => b.keys === seq);
-    const prefix = bindings.some((b) => b.keys.length > seq.length && b.keys.startsWith(seq));
-    clearTimeout(pendingTimer);
-    if (prefix) {
-      pending = seq;
-      pendingTimer = setTimeout(() => (pending = ''), 800);
-      ev.preventDefault();
-      return;
-    }
-    pending = '';
-    const hit = exact || bindings.find((b) => b.keys === ev.key);
-    if (hit) {
-      ev.preventDefault();
-      hit.run(ev);
-    }
-  });
-}
-
+/** @param {HTMLInputElement | HTMLTextAreaElement | null | undefined} el */
 export function focusInput(el) {
-  el.focus();
-  el.select?.();
+  el?.focus();
+  el?.select();
 }
 
-// Vi-style cursor over table rows. Rows are re-rendered, so the cursor is tracked by data-id.
-export function rowCursor(selector) {
-  let curId = null;
-  const rows = () => [...document.querySelectorAll(selector)];
-  const apply = (scroll) => {
-    const all = rows();
-    all.forEach((r) => r.classList.toggle('kb-cur', r.dataset.id === curId));
-    if (scroll) all.find((r) => r.dataset.id === curId)?.scrollIntoView({ block: 'nearest' });
+/**
+ * Cursor over table rows, tracked by id so it survives re-renders. Rows mark themselves with
+ * `data-id` and the `kb-cur` class when `cur === id`.
+ * @param {string[]} ids Row ids in display order.
+ */
+export function useRowCursor(ids) {
+  const [cur, setCur] = useState(/** @type {string | null} */ (null));
+  const [scrollTick, setScrollTick] = useState(0);
+  useEffect(() => {
+    if (cur && scrollTick) document.querySelector(`tr[data-id="${CSS.escape(cur)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [cur, scrollTick]);
+  /** @param {string} id */
+  const go = (id) => {
+    setCur(id);
+    setScrollTick((n) => n + 1);
   };
   return {
-    refresh: () => apply(false),
+    cur,
+    /** @param {number} delta */
     move(delta) {
-      const all = rows();
-      if (!all.length) return;
-      const i = all.findIndex((r) => r.dataset.id === curId);
-      const n = i < 0 ? (delta > 0 ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, i + delta));
-      curId = all[n].dataset.id;
-      apply(true);
+      if (!ids.length) return;
+      const i = cur ? ids.indexOf(cur) : -1;
+      go(ids[i < 0 ? (delta > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + delta))]);
     },
+    /** @param {boolean} first */
     to(first) {
-      const all = rows();
-      if (!all.length) return;
-      curId = all[first ? 0 : all.length - 1].dataset.id;
-      apply(true);
+      if (ids.length) go(ids[first ? 0 : ids.length - 1]);
     },
-    current: () => rows().find((r) => r.dataset.id === curId),
+    current: () => (cur && ids.includes(cur) ? cur : null),
   };
 }

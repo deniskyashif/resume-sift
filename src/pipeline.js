@@ -7,6 +7,14 @@ import { computeScore, capRecommendation, rankCandidates, PRESENTATION_WEIGHT } 
 import { modelName, isConfigured, llmContext } from './azure.js';
 import { sha, cached, saveMeta, saveRubric, saveResults, getMeta, getRubric, getResults, listRuns } from './store.js';
 
+/** @typedef {import('./types.js').RunMeta} RunMeta */
+/** @typedef {import('./types.js').Rubric} Rubric */
+/** @typedef {import('./types.js').Candidate} Candidate */
+/** @typedef {import('./types.js').DoneCandidate} DoneCandidate */
+/** @typedef {import('./types.js').Progress} Progress */
+/** @typedef {{ emitter: EventEmitter, progress: Progress, controller: AbortController, cancel?: boolean }} ActiveRun */
+/** @typedef {{ files: string[], rubric?: Rubric | null, prior?: Candidate[], message: string }} LaunchOptions */
+
 const CONCURRENCY = Number(process.env.CONCURRENCY || 8);
 const RERANK_TOP = Number(process.env.RERANK_TOP || 15);
 // A file that has failed this many times is skipped on resume.
@@ -16,20 +24,39 @@ const TEXT_VERSION = 2;
 const EVAL_VERSION = 3;
 const PRESENTATION_VERSION = 1;
 
-const active = new Map(); // runId -> { emitter, progress, controller, cancel }
+/** @type {Map<string, ActiveRun>} */
+const active = new Map();
 const FINISHED = ['done', 'error', 'stopped', 'cancelled'];
 
+/** @param {string} id */
 export function getProgress(id) {
   return active.get(id)?.progress ?? null;
 }
+/**
+ * @param {string} id
+ * @param {(p: Progress) => void} fn
+ * @returns {(() => void) | null} Unsubscribe, or null when the run is not active.
+ */
 export function subscribe(id, fn) {
   const a = active.get(id);
   if (!a) return null;
   a.emitter.on('progress', fn);
   return () => a.emitter.off('progress', fn);
 }
-export const isActive = (id) => active.has(id) && !FINISHED.includes(active.get(id).progress.stage);
+/** @param {string} id */
+export const isActive = (id) => {
+  const a = active.get(id);
+  return !!a && !FINISHED.includes(a.progress.stage);
+};
 
+/**
+ * Runs fn over items with at most `limit` in flight, stopping early when aborted.
+ * @template T
+ * @param {T[]} items
+ * @param {number} limit
+ * @param {AbortSignal} signal
+ * @param {(item: T, index: number) => Promise<void>} fn
+ */
 async function pool(items, limit, signal, fn) {
   let i = 0;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -46,6 +73,7 @@ function newRunId() {
   return `${d}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** @param {string} folder */
 export async function listPdfs(folder) {
   const entries = await readdir(folder, { withFileTypes: true });
   return entries
@@ -54,6 +82,7 @@ export async function listPdfs(folder) {
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
+/** @param {string} id @param {Partial<Progress>} patch */
 function emit(id, patch) {
   const a = active.get(id);
   if (!a) return;
@@ -61,6 +90,13 @@ function emit(id, patch) {
   a.emitter.emit('progress', { ...a.progress });
 }
 
+/**
+ * @param {string} file
+ * @param {Rubric} rubric
+ * @param {string} rubricKey
+ * @param {string} guidelines
+ * @returns {Promise<Candidate>}
+ */
 async function processFile(file, rubric, rubricKey, guidelines) {
   const buf = await readFile(file);
   const fileHash = sha(buf);
@@ -91,10 +127,12 @@ async function processFile(file, rubric, rubricKey, guidelines) {
 }
 
 // Registers the run as active and executes it in the background.
+/** @param {string} id @param {RunMeta} meta @param {LaunchOptions} opts */
 function launch(id, meta, opts) {
   const controller = new AbortController();
   const emitter = new EventEmitter();
   emitter.setMaxListeners(100);
+  /** @type {Progress} */
   const progress = { stage: opts.rubric ? 'analyze' : 'rubric', done: 0, failed: 0, total: opts.files.length, message: opts.message };
   active.set(id, { emitter, progress, controller });
   llmContext
@@ -113,6 +151,7 @@ function launch(id, meta, opts) {
     });
 }
 
+/** @param {string} id @param {RunMeta} meta */
 async function markStopped(id, meta) {
   const cancelled = active.get(id)?.cancel;
   meta.status = cancelled ? 'cancelled' : 'stopped';
@@ -124,6 +163,12 @@ async function markStopped(id, meta) {
 // Shared by start, resume and re-score. `prior` holds candidates from an earlier (partial) pass:
 // done ones scored with the current rubric are kept, errors past MAX_ATTEMPTS are kept as skipped,
 // everything else is (re)processed. Cache hits make reprocessing cheap.
+/**
+ * @param {string} id
+ * @param {RunMeta} meta
+ * @param {LaunchOptions} opts
+ * @param {AbortSignal} signal
+ */
 async function execute(id, meta, { files, rubric, prior = [] }, signal) {
   if (!rubric) {
     rubric = await buildRubric(meta.jobPrompt);
@@ -133,7 +178,9 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
   }
   const rubricKey = sha(JSON.stringify(rubric));
   const priorByPath = new Map(prior.map((c) => [c.path, c]));
+  /** @type {Candidate[]} */
   const candidates = [];
+  /** @type {string[]} */
   const todo = [];
   for (const file of files) {
     const p = priorByPath.get(file);
@@ -145,6 +192,7 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
   emit(id, { stage: 'analyze', done: candidates.length, failed, total: files.length, message: todo.length ? 'Analyzing resumes…' : 'Nothing left to analyze' });
 
   let lastSave = 0;
+  /** @param {boolean} force */
   const persist = async (force) => {
     if (!force && Date.now() - lastSave < 2000) return;
     lastSave = Date.now();
@@ -156,12 +204,13 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
   };
 
   await pool(todo, CONCURRENCY, signal, async (file) => {
+    /** @type {Candidate} */
     let c;
     try {
       c = await processFile(file, rubric, rubricKey, meta.jobPrompt);
     } catch (err) {
       if (signal.aborted) return; // half-done file: drop it, it will be picked up on resume
-      c = { id: sha(file), file: path.basename(file), path: file, status: 'error', error: String(err?.message || err) };
+      c = { id: sha(file), file: path.basename(file), path: file, status: 'error', error: err instanceof Error ? err.message : String(err) };
     }
     if (c.status !== 'done') {
       c.attempts = (priorByPath.get(file)?.attempts || 0) + 1;
@@ -177,7 +226,7 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
     return markStopped(id, meta);
   }
 
-  await finalize(id, rubric, candidates, signal);
+  await finalize(id, /** @type {Rubric} */ (rubric), candidates, signal);
   if (signal.aborted) return markStopped(id, meta);
   meta.status = 'done';
   meta.error = null;
@@ -186,14 +235,20 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
   emit(id, { stage: 'done', message: 'Analysis complete' });
 }
 
+/**
+ * Re-ranks the shortlist side by side and saves the final results.
+ * @param {string} id
+ * @param {Rubric} rubric
+ * @param {Candidate[]} candidates
+ * @param {AbortSignal} signal
+ */
 async function finalize(id, rubric, candidates, signal) {
   emit(id, { stage: 'rerank', message: 'Comparing top candidates…' });
   for (const c of candidates) {
     delete c.llmRank;
     delete c.rerankRationale;
   }
-  const shortlist = candidates
-    .filter((c) => c.status === 'done' && !c.disqualified)
+  const shortlist = /** @type {DoneCandidate[]} */ (candidates.filter((c) => c.status === 'done' && !c.disqualified))
     .sort((a, b) => b.score - a.score)
     .slice(0, RERANK_TOP);
   if (shortlist.length > 1) {
@@ -221,11 +276,13 @@ async function finalize(id, rubric, candidates, signal) {
   await saveResults(id, { candidates: rankCandidates(candidates), partial: false });
 }
 
+/** @param {{ jobPrompt: string, folder: string, name?: string }} input */
 export async function startRun({ jobPrompt, folder, name }) {
   if (!isConfigured()) throw new Error('Azure OpenAI is not configured (see .env.example)');
   const files = await listPdfs(folder);
   if (!files.length) throw new Error(`No PDF files found in ${folder}`);
   const id = newRunId();
+  /** @type {RunMeta} */
   const meta = {
     id,
     name: name || '',
@@ -246,8 +303,10 @@ export async function startRun({ jobPrompt, folder, name }) {
 }
 
 // Every file the run covers: the original list, anything already analyzed, and the folder's current PDFs.
+/** @param {RunMeta} meta @param {Candidate[]} prior */
 async function runFiles(meta, prior) {
   const known = [...(meta.files || []), ...prior.map((c) => c.path).filter(Boolean)];
+  /** @type {string[]} */
   let inFolder = [];
   try {
     inFolder = await listPdfs(meta.folder);
@@ -257,11 +316,12 @@ async function runFiles(meta, prior) {
   return [...new Set([...known, ...inFolder])];
 }
 
+/** @param {string} id */
 export async function stopRun(id, { cancel = false } = {}) {
   const a = active.get(id);
   if (!a || FINISHED.includes(a.progress.stage)) {
     // A paused run can be cancelled directly.
-    const meta = cancel && (await getMeta(id));
+    const meta = cancel ? await getMeta(id) : null;
     if (meta?.status !== 'stopped') throw new Error('Run is not in progress');
     meta.status = 'cancelled';
     meta.cancelledAt = new Date().toISOString();
@@ -275,6 +335,7 @@ export async function stopRun(id, { cancel = false } = {}) {
   return { ok: true };
 }
 
+/** @param {string} id */
 export async function resumeRun(id) {
   if (isActive(id)) throw new Error('Run is already in progress');
   if (!isConfigured()) throw new Error('Azure OpenAI is not configured (see .env.example)');
@@ -300,9 +361,11 @@ export async function resumeRun(id) {
 
 // Re-score an existing run after the rubric is edited. Profiles are reused from cache.
 // A paused run stays paused: the new rubric applies when it is restarted, from the beginning.
+/** @param {string} id @param {Rubric} rubric */
 export async function rescoreRun(id, rubric) {
   if (isActive(id)) throw new Error('Run is still in progress');
   const meta = await getMeta(id);
+  if (!meta) throw new Error('Run not found');
   const old = await getResults(id);
   const files = await runFiles(meta, old.candidates);
   if (!files.length) throw new Error('No files to process');

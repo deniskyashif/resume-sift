@@ -45,6 +45,7 @@ Requires Node.js 22.13 or newer (see `.nvmrc`).
 npm install
 cp .env.example .env   # fill in endpoint, API key, deployment
 npm start              # http://localhost:3000
+npm run typecheck      # JSDoc type checking with TypeScript
 ```
 
 ## Build executables

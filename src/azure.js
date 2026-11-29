@@ -4,6 +4,7 @@ import { AzureOpenAI } from 'openai';
 // Carries the current run's AbortSignal down to every LLM call without threading it through each task.
 export const llmContext = new AsyncLocalStorage();
 
+/** @type {AzureOpenAI | undefined} */
 let client;
 function getClient() {
   if (!client) {
@@ -28,8 +29,9 @@ export const isConfigured = () =>
 
 const abortError = () => Object.assign(new Error('Run stopped'), { name: 'AbortError' });
 
+/** @param {number} ms @param {AbortSignal | undefined} signal */
 function sleep(ms, signal) {
-  return new Promise((resolve, reject) => {
+  return new Promise((/** @type {(v?: void) => void} */ resolve, reject) => {
     if (signal?.aborted) return reject(abortError());
     const t = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
@@ -43,6 +45,12 @@ function sleep(ms, signal) {
   });
 }
 
+/**
+ * Calls the chat model with a strict JSON schema and returns the parsed result. Retries rate limits and
+ * server errors with backoff, and aborts with the current run (see llmContext).
+ * @param {{ system: string, user: string, schemaName: string, schema: Record<string, unknown>, temperature?: number }} opts
+ * @returns {Promise<any>}
+ */
 export async function completeJSON({ system, user, schemaName, schema, temperature }) {
   const c = getClient();
   const signal = llmContext.getStore()?.signal;
@@ -63,7 +71,7 @@ export async function completeJSON({ system, user, schemaName, schema, temperatu
       const content = res.choices[0]?.message?.content;
       if (!content) throw new Error('Empty response from model');
       return JSON.parse(content);
-    } catch (err) {
+    } catch (/** @type {any} */ err) {
       lastErr = err;
       if (signal?.aborted) throw abortError();
       const status = err?.status;

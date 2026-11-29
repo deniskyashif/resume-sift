@@ -4,6 +4,7 @@
 const str = { type: 'string' };
 const num = { type: 'number' };
 const strArr = { type: 'array', items: str };
+/** @param {Record<string, object>} properties */
 const obj = (properties) => ({
   type: 'object',
   properties,

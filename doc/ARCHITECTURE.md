@@ -16,7 +16,7 @@ This document covers how the system is built and how data moves through it. For 
 └───────┬───────────────┬───────────────────────────────────────────────────┘
         │ fetch (JSON)  │ EventSource (SSE)
 ┌───────▼───────────────▼────────────── server.js ──────────────────────────┐
-│  node:http server: small regex router for /api/*, static files otherwise  │
+│  Hono app (src/server/): /api/runs, /api/uploads, static files otherwise  │
 └───────┬───────────────────────────────────────────────────────────────────┘
         │
 ┌───────▼──────────── src/pipeline.js (orchestration) ──────────────────────┐
@@ -39,7 +39,8 @@ This document covers how the system is built and how data moves through it. For 
 
 **Key design choices**
 
-- **No framework and no database.** The app uses `node:http`, plain ES modules in the browser, and JSON files on disk. The only dependencies are `openai` and `pdfjs-dist`.
+- **Small dependencies, no build step, no database.** The server uses [Hono](https://hono.dev) on `node:http`. The browser UI uses [Preact](https://preactjs.com) with [htm](https://github.com/developit/htm) templates, loaded as plain ES modules from `public/vendor/` through an import map, so there is no bundler. Data lives in JSON files on disk. Runtime dependencies: `hono`, `@hono/node-server`, `openai`, `pdfjs-dist`.
+- **Typed with JSDoc.** Shared data shapes (runs, rubrics, candidates, reviews) are defined in `src/types.js` and used by both server and browser code. `npm run typecheck` runs TypeScript over the JavaScript in strict mode.
 - **The LLM judges and the code computes.** The model returns structured judgements (`met`/`partial`/`not_met`, 0–10 dimension scores). All numeric scores and the ranking are calculated in `score.js`, so they are reproducible.
 - **Content-addressed caching.** Every expensive step is cached by a hash of its inputs. Repeat runs and rubric edits only redo the work whose inputs changed.
 - **Privacy by segmentation.** Only the resume and cover letter pages go to the LLM. The questionnaire pages, which contain protected attributes, are never sent.
@@ -50,7 +51,13 @@ This document covers how the system is built and how data moves through it. For 
 
 | File | Responsibility |
 |---|---|
-| `server.js` | HTTP server, REST API, SSE progress stream, CSV export, PDF and static file serving |
+| `server.js` | Entry point: starts the HTTP server (port fallback), opens the browser in compiled builds |
+| `src/server/app.js` | Hono app: mounts the API and static routes, maps errors to `{ error }` JSON |
+| `src/server/routes/runs.js` | Runs API: list/create/delete, details, reviews, rubric edits, stop/resume/cancel, SSE progress, PDF, CSV export |
+| `src/server/routes/uploads.js` | PDF upload sessions |
+| `src/server/routes/static.js` | UI files from `public/` (or embedded assets in compiled builds), file streaming |
+| `src/server/http.js`, `csv.js` | Request helpers (`fail`, `safeId`, JSON body parsing) and CSV export |
+| `src/types.js` | JSDoc type definitions shared by server and UI |
 | `src/pipeline.js` | Run lifecycle, concurrency pool, per-file processing, rerank, progress events |
 | `src/pdf.js` | PDF text extraction (pdfjs), attachment segmentation, layout signal measurement |
 | `src/llm-tasks.js` | System prompts and inputs for: rubric, profile, evaluation, presentation, rerank |
@@ -60,7 +67,8 @@ This document covers how the system is built and how data moves through it. For 
 | `src/store.js` | Atomic JSON read/write, run storage, `cached()` helper, `sha()` |
 | `src/env.js` | Data directory resolution, `.env` creation/loading, compiled-build detection |
 | `scripts/build.js` | Embed UI assets and compile portable executables with Bun |
-| `public/` | Static UI: `index`, `run`, `candidate`, `compare` pages plus `js/common.js` helpers |
+| `public/` | Preact UI: one entry module per page (`js/index.js`, `run.js`, `candidate.js`, `compare.js`), shared components in `js/common.js`, keyboard shortcuts in `js/keys.js` |
+| `public/vendor/` | Vendored Preact, hooks and htm builds; refresh with `npm run vendor` after upgrading |
 
 ---
 
