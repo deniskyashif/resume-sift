@@ -3,7 +3,7 @@ import { streamSSE } from 'hono/streaming';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { ROOT, UPLOADS_DIR, listRuns, getMeta, getRubric, getResults, getReviews, saveReviews, runDir } from '../../store.js';
-import { startRun, rescoreRun, stopRun, resumeRun, isActive, getProgress, subscribe } from '../../pipeline.js';
+import { startRun, rescoreRun, approveRubric, stopRun, resumeRun, isActive, getProgress, subscribe } from '../../pipeline.js';
 import { fail, orFail, safeId, jsonBody } from '../http.js';
 import { fileResponse } from './static.js';
 import { toCsv } from '../csv.js';
@@ -108,6 +108,12 @@ export const runs = new Hono()
     const rubric = await jsonBody(c);
     if (!isRubric(rubric)) fail(400, 'Invalid rubric');
     return c.json(await orFail(() => rescoreRun(c.req.param('id'), rubric)));
+  })
+
+  .post('/:id/rubric/approve', async (c) => {
+    const rubric = await jsonBody(c);
+    if (!isRubric(rubric) || !rubric.must_have.length) fail(400, 'Invalid rubric');
+    return c.json(await orFail(() => approveRubric(c.req.param('id'), rubric)));
   })
 
   .get('/:id/pdf/:cid', async (c) => {

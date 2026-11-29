@@ -5,12 +5,6 @@ import { useKeys, useRowCursor, focusInput } from './keys.js';
 /** @typedef {import('../../src/types.js').AppConfig} AppConfig */
 /** @typedef {import('../../src/types.js').RunSummary} RunSummary */
 
-function ConfigWarning() {
-  return html`<div class="error" style="margin-bottom:16px">
-    Azure OpenAI is not configured. Copy <code>.env.example</code> to <code>.env</code>, fill in your endpoint, API key and deployment, then restart the server.
-  </div>`;
-}
-
 /** @param {{ onFiles: (files: File[]) => void, count: number }} props */
 function Dropzone({ onFiles, count }) {
   const [over, setOver] = useState(false);
@@ -109,6 +103,7 @@ function NewRunForm({ config, nameRef, promptRef }) {
 /** @param {{ r: RunSummary }} props */
 function RunStatus({ r }) {
   if (r.status === 'running') return html`<span class="badge maybe">Running ${r.progress ? `${r.progress.done}/${r.progress.total}` : ''}</span>`;
+  if (r.status === 'review') return html`<span class="badge maybe" title="Rubric is waiting for your approval">Review rubric</span>`;
   if (r.status === 'stopped')
     return html`<span class="badge maybe" title=${r.interrupted ? 'Interrupted by server restart' : 'Paused'}>Paused ${r.analyzed}/${r.total}</span>`;
   if (r.status === 'cancelled') return html`<span class="badge no">Cancelled ${r.analyzed}/${r.total}</span>`;
@@ -149,7 +144,10 @@ function App() {
 
   const loadRuns = () => api('/api/runs').then(setRuns);
   useEffect(() => {
-    api('/api/config').then(setConfig);
+    api('/api/config').then((/** @type {AppConfig} */ c) => {
+      if (!c.configured) location.replace('/settings?setup=1');
+      else setConfig(c);
+    });
     loadRuns();
   }, []);
 
@@ -184,7 +182,6 @@ function App() {
   return html`
     <${Header} />
     <main>
-      ${config && !config.configured && html`<${ConfigWarning} />`}
       <section class="panel">
         <h1>New analysis</h1>
         <p class="muted">Describe the position and its requirements. Resumes will be scored against a rubric generated from this text.</p>

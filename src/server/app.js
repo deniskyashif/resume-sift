@@ -4,6 +4,7 @@ import { isConfigured } from '../azure.js';
 import { errorMessage } from './http.js';
 import { runs, DEFAULT_FOLDER } from './routes/runs.js';
 import { uploads } from './routes/uploads.js';
+import { settings } from './routes/settings.js';
 import { staticFiles } from './routes/static.js';
 
 const api = new Hono()
@@ -12,6 +13,7 @@ const api = new Hono()
   )
   .route('/runs', runs)
   .route('/uploads', uploads)
+  .route('/settings', settings)
   .all('*', (c) => c.json({ error: 'Not found' }, 404));
 
 export const app = new Hono()

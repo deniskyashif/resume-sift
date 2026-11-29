@@ -3,7 +3,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pdfToText } from './pdf.js';
 import { buildRubric, extractProfile, evaluateCandidate, assessPresentation, rerankTop } from './llm-tasks.js';
-import { computeScore, capRecommendation, rankCandidates, PRESENTATION_WEIGHT } from './score.js';
+import { computeScore, capRecommendation, rankCandidates } from './score.js';
+import { concurrency, presentationWeight, rerankTop as currentRerankTop, DEFAULT_PRESENTATION_WEIGHT, DEFAULT_RERANK_TOP } from './settings.js';
 import { modelName, isConfigured, llmContext } from './azure.js';
 import { sha, cached, saveMeta, saveRubric, saveResults, getMeta, getRubric, getResults, listRuns } from './store.js';
 
@@ -15,8 +16,6 @@ import { sha, cached, saveMeta, saveRubric, saveResults, getMeta, getRubric, get
 /** @typedef {{ emitter: EventEmitter, progress: Progress, controller: AbortController, cancel?: boolean }} ActiveRun */
 /** @typedef {{ files: string[], rubric?: Rubric | null, prior?: Candidate[], message: string }} LaunchOptions */
 
-const CONCURRENCY = Number(process.env.CONCURRENCY || 8);
-const RERANK_TOP = Number(process.env.RERANK_TOP || 15);
 // A file that has failed this many times is skipped on resume.
 const MAX_ATTEMPTS = 2;
 // Bump to invalidate cached extraction / evaluation / presentation results when their logic changes.
@@ -26,7 +25,7 @@ const PRESENTATION_VERSION = 1;
 
 /** @type {Map<string, ActiveRun>} */
 const active = new Map();
-const FINISHED = ['done', 'error', 'stopped', 'cancelled'];
+const FINISHED = ['done', 'error', 'stopped', 'cancelled', 'review'];
 
 /** @param {string} id */
 export function getProgress(id) {
@@ -43,6 +42,8 @@ export function subscribe(id, fn) {
   a.emitter.on('progress', fn);
   return () => a.emitter.off('progress', fn);
 }
+export const anyActive = () => [...active.keys()].some((id) => isActive(id));
+
 /** @param {string} id */
 export const isActive = (id) => {
   const a = active.get(id);
@@ -95,9 +96,10 @@ function emit(id, patch) {
  * @param {Rubric} rubric
  * @param {string} rubricKey
  * @param {string} guidelines
+ * @param {number} [weight] The run's presentation weight.
  * @returns {Promise<Candidate>}
  */
-export async function processFile(file, rubric, rubricKey, guidelines) {
+export async function processFile(file, rubric, rubricKey, guidelines, weight = presentationWeight()) {
   const buf = await readFile(file);
   const fileHash = sha(buf);
   const fileName = path.basename(file);
@@ -123,7 +125,7 @@ export async function processFile(file, rubric, rubricKey, guidelines) {
     ),
   ]);
   const evaluation = { ...rawEvaluation, llm_recommendation: rawEvaluation.recommendation, recommendation: capRecommendation(rubric, rawEvaluation) };
-  return { ...base, ...docInfo, status: 'done', rubricKey, profile, evaluation, presentation, ...computeScore(rubric, evaluation, presentation) };
+  return { ...base, ...docInfo, status: 'done', rubricKey, profile, evaluation, presentation, ...computeScore(rubric, evaluation, presentation, weight) };
 }
 
 // Registers the run as active and executes it in the background.
@@ -135,8 +137,9 @@ function launch(id, meta, opts) {
   /** @type {Progress} */
   const progress = { stage: opts.rubric ? 'analyze' : 'rubric', done: 0, failed: 0, total: opts.files.length, message: opts.message };
   active.set(id, { emitter, progress, controller });
+  // A run keeps the model it was created with, whatever the current settings say.
   llmContext
-    .run({ signal: controller.signal }, () => execute(id, meta, opts, controller.signal))
+    .run({ signal: controller.signal, model: meta.model }, () => execute(id, meta, opts, controller.signal))
     .catch(async (err) => {
       if (controller.signal.aborted) return markStopped(id, meta);
       console.error(`[run ${id}]`, err);
@@ -174,7 +177,11 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
     rubric = await buildRubric(meta.jobPrompt);
     await saveRubric(id, rubric);
     meta.title = rubric.title;
+    // Evaluation never starts on a generated rubric: the user reviews and approves it first.
+    meta.status = 'review';
     await saveMeta(id, meta);
+    emit(id, { stage: 'review', message: 'Rubric ready for review' });
+    return;
   }
   const rubricKey = sha(JSON.stringify(rubric));
   const priorByPath = new Map(prior.map((c) => [c.path, c]));
@@ -203,11 +210,12 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
     await saveResults(id, { candidates: rankCandidates([...candidates, ...rest]), partial: true });
   };
 
-  await pool(todo, CONCURRENCY, signal, async (file) => {
+  const weight = meta.presentationWeight ?? DEFAULT_PRESENTATION_WEIGHT;
+  await pool(todo, concurrency(), signal, async (file) => {
     /** @type {Candidate} */
     let c;
     try {
-      c = await processFile(file, rubric, rubricKey, meta.jobPrompt);
+      c = await processFile(file, rubric, rubricKey, meta.jobPrompt, weight);
     } catch (err) {
       if (signal.aborted) return; // half-done file: drop it, it will be picked up on resume
       c = { id: sha(file), file: path.basename(file), path: file, status: 'error', error: err instanceof Error ? err.message : String(err) };
@@ -226,7 +234,7 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
     return markStopped(id, meta);
   }
 
-  await finalize(id, /** @type {Rubric} */ (rubric), candidates, signal);
+  await finalize(id, /** @type {Rubric} */ (rubric), candidates, meta.rerankTop ?? DEFAULT_RERANK_TOP, signal);
   if (signal.aborted) return markStopped(id, meta);
   meta.status = 'done';
   meta.error = null;
@@ -240,12 +248,13 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
  * @param {string} id
  * @param {Rubric} rubric
  * @param {Candidate[]} candidates
+ * @param {number} top
  * @param {AbortSignal} signal
  */
-async function finalize(id, rubric, candidates, signal) {
+async function finalize(id, rubric, candidates, top, signal) {
   emit(id, { stage: 'rerank', message: 'Comparing top candidates…' });
   try {
-    await rerankShortlist(rubric, candidates);
+    await rerankShortlist(rubric, candidates, top);
   } catch (err) {
     if (signal.aborted) {
       await saveResults(id, { candidates: rankCandidates(candidates), partial: true });
@@ -257,19 +266,20 @@ async function finalize(id, rubric, candidates, signal) {
 }
 
 /**
- * Asks the model to order the top RERANK_TOP qualified candidates and stores the order as llmRank.
+ * Asks the model to order the top `top` qualified candidates and stores the order as llmRank.
  * On failure the candidates are left without llmRank and the error is rethrown.
  * @param {Rubric} rubric
  * @param {Candidate[]} candidates
+ * @param {number} [top]
  */
-export async function rerankShortlist(rubric, candidates) {
+export async function rerankShortlist(rubric, candidates, top = currentRerankTop()) {
   for (const c of candidates) {
     delete c.llmRank;
     delete c.rerankRationale;
   }
   const shortlist = /** @type {DoneCandidate[]} */ (candidates.filter((c) => c.status === 'done' && !c.disqualified))
     .sort((a, b) => b.score - a.score)
-    .slice(0, RERANK_TOP);
+    .slice(0, top);
   if (shortlist.length < 2) return;
   const { ranking } = await rerankTop({ rubric, candidates: shortlist });
   const byId = new Map(shortlist.map((c) => [c.id, c]));
@@ -286,7 +296,7 @@ export async function rerankShortlist(rubric, candidates) {
 
 /** @param {{ jobPrompt: string, folder: string, name?: string }} input */
 export async function startRun({ jobPrompt, folder, name }) {
-  if (!isConfigured()) throw new Error('Azure OpenAI is not configured (see .env.example)');
+  if (!isConfigured()) throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
   const files = await listPdfs(folder);
   if (!files.length) throw new Error(`No PDF files found in ${folder}`);
   const id = newRunId();
@@ -298,7 +308,8 @@ export async function startRun({ jobPrompt, folder, name }) {
     jobPrompt,
     folder,
     model: modelName(),
-    presentationWeight: PRESENTATION_WEIGHT,
+    presentationWeight: presentationWeight(),
+    rerankTop: currentRerankTop(),
     createdAt: new Date().toISOString(),
     status: 'running',
     total: files.length,
@@ -330,7 +341,7 @@ export async function stopRun(id, { cancel = false } = {}) {
   if (!a || FINISHED.includes(a.progress.stage)) {
     // A paused run can be cancelled directly.
     const meta = cancel ? await getMeta(id) : null;
-    if (meta?.status !== 'stopped') throw new Error('Run is not in progress');
+    if (meta?.status !== 'stopped' && meta?.status !== 'review') throw new Error('Run is not in progress');
     meta.status = 'cancelled';
     meta.cancelledAt = new Date().toISOString();
     delete meta.rubricChanged;
@@ -346,11 +357,12 @@ export async function stopRun(id, { cancel = false } = {}) {
 /** @param {string} id */
 export async function resumeRun(id) {
   if (isActive(id)) throw new Error('Run is already in progress');
-  if (!isConfigured()) throw new Error('Azure OpenAI is not configured (see .env.example)');
+  if (!isConfigured()) throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
   const meta = await getMeta(id);
   if (!meta) throw new Error('Run not found');
   if (meta.status === 'done') throw new Error('Run is already complete');
   if (meta.status === 'cancelled') throw new Error('Run was cancelled');
+  if (meta.status === 'review') throw new Error('Approve the rubric to start the evaluation');
   const [rubric, results] = await Promise.all([getRubric(id), getResults(id)]);
   const prior = results.candidates;
   const files = await runFiles(meta, prior);
@@ -367,6 +379,28 @@ export async function resumeRun(id) {
   return meta;
 }
 
+// Starts the evaluation of a run whose generated rubric is awaiting review, using the (possibly edited) rubric.
+/** @param {string} id @param {Rubric} rubric */
+export async function approveRubric(id, rubric) {
+  if (isActive(id)) throw new Error('Run is already in progress');
+  if (!isConfigured()) throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
+  const meta = await getMeta(id);
+  if (!meta) throw new Error('Run not found');
+  if (meta.status !== 'review') throw new Error('Rubric is not awaiting review');
+  const files = await runFiles(meta, []);
+  if (!files.length) throw new Error('No files to process');
+  await saveRubric(id, rubric);
+  meta.title = rubric.title;
+  meta.files = files;
+  meta.total = files.length;
+  meta.status = 'running';
+  meta.error = null;
+  meta.rubricApprovedAt = new Date().toISOString();
+  await saveMeta(id, meta);
+  launch(id, meta, { files, rubric, message: 'Analyzing resumes…' });
+  return meta;
+}
+
 // Re-score an existing run after the rubric is edited. Profiles are reused from cache.
 // A paused run stays paused: the new rubric applies when it is restarted, from the beginning.
 /** @param {string} id @param {Rubric} rubric */
@@ -374,6 +408,7 @@ export async function rescoreRun(id, rubric) {
   if (isActive(id)) throw new Error('Run is still in progress');
   const meta = await getMeta(id);
   if (!meta) throw new Error('Run not found');
+  if (meta.status === 'review') throw new Error('Approve the rubric to start the evaluation');
   const old = await getResults(id);
   const files = await runFiles(meta, old.candidates);
   if (!files.length) throw new Error('No files to process');
@@ -392,7 +427,6 @@ export async function rescoreRun(id, rubric) {
   }
   meta.status = 'running';
   meta.error = null;
-  meta.presentationWeight = PRESENTATION_WEIGHT;
   delete meta.interrupted;
   await saveMeta(id, meta);
   launch(id, meta, { files, rubric, prior: errors, message: 'Re-scoring with updated rubric…' });

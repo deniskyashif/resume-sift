@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, copyFileSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // Compiled Bun executables run from a virtual filesystem ($bunfs / ~BUN); data then lives next to the executable.
@@ -29,7 +30,7 @@ PRESENTATION_WEIGHT=0.15
 `;
 
 /** @param {string} text */
-function parseEnv(text) {
+export function parseEnv(text) {
   /** @type {Record<string, string>} */
   const out = {};
   for (const raw of text.split(/\r?\n/)) {
@@ -50,17 +51,67 @@ if (!existsSync(ENV_FILE)) {
   try {
     if (existsSync(example)) copyFileSync(example, ENV_FILE);
     else writeFileSync(ENV_FILE, ENV_TEMPLATE);
-    console.log(`Created ${ENV_FILE}. Fill in your Azure OpenAI settings and restart.`);
+    console.log(`Created ${ENV_FILE}. Fill in your Azure OpenAI settings in the browser or in this file.`);
   } catch (err) {
     console.warn(`Could not create ${ENV_FILE}: ${err instanceof Error ? err.message : err}`);
   }
 }
 
+const ORIGINAL_ENV = { ...process.env };
+/** @type {Record<string, string>} */
+let fileValues = {};
+
 try {
+  fileValues = parseEnv(readFileSync(ENV_FILE, 'utf8'));
   // Real environment variables take precedence over .env
-  for (const [k, v] of Object.entries(parseEnv(readFileSync(ENV_FILE, 'utf8')))) {
+  for (const [k, v] of Object.entries(fileValues)) {
     if (process.env[k] === undefined) process.env[k] = v;
   }
 } catch {
   // no .env, rely on the environment
+}
+
+/**
+ * Whether the real environment sets this key, so .env (and the settings page) can't change it. `node --env-file`
+ * copies .env into the environment, so a value equal to the file's doesn't count.
+ * @param {string} key
+ */
+export const isEnvLocked = (key) => ORIGINAL_ENV[key] !== undefined && ORIGINAL_ENV[key] !== fileValues[key];
+
+/** @param {string} value */
+const quote = (value) => (/[\s#'"]/.test(value) ? `"${value}"` : value);
+
+/**
+ * Sets keys in .env text, keeping comments, other keys and line order. Missing keys are appended.
+ * @param {string} text
+ * @param {Record<string, string>} values
+ */
+export function applyEnvUpdates(text, values) {
+  const pending = new Map(Object.entries(values));
+  const lines = text.split(/\r?\n/).map((raw) => {
+    const m = /^\s*(export\s+)?([\w.-]+)\s*=/.exec(raw);
+    if (!m || raw.trim().startsWith('#') || !pending.has(m[2])) return raw;
+    const line = `${m[1] || ''}${m[2]}=${quote(/** @type {string} */ (pending.get(m[2])))}`;
+    pending.delete(m[2]);
+    return line;
+  });
+  while (lines.length && lines.at(-1) === '') lines.pop();
+  for (const [k, v] of pending) lines.push(`${k}=${quote(v)}`);
+  return lines.join(text.includes('\r\n') ? '\r\n' : '\n') + (text.includes('\r\n') ? '\r\n' : '\n');
+}
+
+/**
+ * Writes the given keys to .env and applies them to the running process.
+ * @param {Record<string, string>} values
+ */
+export async function updateEnvFile(values) {
+  let text = '';
+  try {
+    text = readFileSync(ENV_FILE, 'utf8');
+  } catch {
+    text = ENV_TEMPLATE;
+  }
+  await writeFile(ENV_FILE, applyEnvUpdates(text, values));
+  Object.assign(process.env, values);
+  Object.assign(fileValues, values);
 }

@@ -65,7 +65,8 @@ This document covers how the system is built and how data moves through it. For 
 | `src/azure.js` | Azure OpenAI client, `completeJSON` with retry/backoff and temperature fallback |
 | `src/score.js` | `computeScore` (fit + presentation blend, dealbreakers), `rankCandidates` |
 | `src/store.js` | Atomic JSON read/write, run storage, `cached()` helper, `sha()` |
-| `src/env.js` | Data directory resolution, `.env` creation/loading, compiled-build detection |
+| `src/env.js` | Data directory resolution, `.env` creation/loading/updating, compiled-build detection |
+| `src/settings.js` | Settings read live from the environment, validation and saving for the settings page |
 | `scripts/build.js` | Embed UI assets and compile portable executables with Bun |
 | `public/` | Preact UI: one entry module per page (`js/index.js`, `run.js`, `candidate.js`, `compare.js`), shared components in `js/common.js`, keyboard shortcuts in `js/keys.js` |
 | `public/vendor/` | Vendored Preact, hooks and htm builds; refresh with `npm run vendor` after upgrading |
@@ -78,7 +79,7 @@ Data is stored under the project root when running from source, or next to the e
 
 ```
 runs/<runId>/
-  meta.json       id, name, title, jobPrompt, folder, model, status ('running' | 'done' | 'stopped' | 'error'), interrupted, total, error, timestamps
+  meta.json       id, name, title, jobPrompt, folder, model, status ('running' | 'review' | 'done' | 'stopped' | 'cancelled' | 'error'), interrupted, total, error, timestamps
   rubric.json     { title, summary, must_have[], nice_to_have[], dealbreakers[] }
   results.json    { candidates: Candidate[], partial: boolean }
   reviews.json    { [candidateId]: { decision: 'yes' | 'no' | 'maybe' | null, notes, updatedAt } }
@@ -149,6 +150,11 @@ In folder mode, the browser sends a server-side path (default `./resumes`). The 
 
 ```
 1. Rubric      buildRubric(jobPrompt) ──LLM──► rubric.json; meta.title = rubric.title
+               meta.status = review; emit stage=review; execute returns
+
+   Review      (required, cannot be skipped) the user checks/edits the rubric in the UI and
+               POST /api/runs/:id/rubric/approve (rubric) → approveRubric(): save rubric.json,
+               status=running, launch again with the approved rubric
                emit stage=analyze
 
 2. Analyze     pool(files, CONCURRENCY=8, processFile)
@@ -299,6 +305,10 @@ Manual reviews are stored separately from model evaluations in `reviews.json`, s
 | `PRESENTATION_WEIGHT` | `0.15` | Share of the final score that comes from presentation |
 
 `src/env.js` loads `.env` from the data directory, creating it from `.env.example` or a built-in template if missing. Existing environment variables take precedence. `npm start` also loads `.env` from the current working directory via Node's `--env-file-if-exists` flag.
+
+The settings page (`/settings`, backed by `GET`/`PUT /api/settings` and `POST /api/settings/test`) edits the same `.env`, keeping comments and order, and applies changes without a restart. The home page redirects to `/settings?setup=1` while Azure OpenAI is not configured. The API key is never sent to the browser. Keys set by real environment variables are shown read-only. Saving is refused while an analysis is running.
+
+`AZURE_OPENAI_DEPLOYMENT`, `RERANK_TOP` and `PRESENTATION_WEIGHT` are recorded in each run's `meta.json` (`model`, `rerankTop`, `presentationWeight`) when it is created. Resuming or re-scoring a run uses those recorded values, so settings changes only affect new runs. The run's model is passed to LLM calls through `llmContext`. Endpoint, API key, API version and `CONCURRENCY` always use the current settings.
 
 ---
 

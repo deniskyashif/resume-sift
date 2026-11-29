@@ -78,6 +78,8 @@ export function Header({ crumbs = [] }) {
     <div class="crumbs">
       ${crumbs.map((c) => html`<span>/</span>${c.href ? html`<a href=${c.href}>${c.label}</a>` : html`<span>${c.label}</span>`}`)}
     </div>
+    <span class="spacer"></span>
+    <a href="/settings" class="settings-link" title="Settings (g s)">⚙ Settings</a>
   </header>`;
 }
 

@@ -19,8 +19,8 @@ const TABS = [
   { key: 'rubric', label: 'Rubric' },
   { key: 'job', label: 'Job description' },
 ];
-const STAGES = { rubric: 'Building rubric', analyze: 'Analyzing resumes', rerank: 'Comparing top candidates', done: 'Complete', error: 'Failed', stopped: 'Paused', cancelled: 'Cancelled' };
-const FINISHED = ['done', 'error', 'stopped', 'cancelled'];
+const STAGES = { rubric: 'Building rubric', review: 'Review rubric', analyze: 'Analyzing resumes', rerank: 'Comparing top candidates', done: 'Complete', error: 'Failed', stopped: 'Paused', cancelled: 'Cancelled' };
+const FINISHED = ['done', 'error', 'stopped', 'cancelled', 'review'];
 
 // ---------- Data ----------
 
@@ -105,7 +105,12 @@ function RunToggle({ state, onClick }) {
 function ProgressPanel({ data, live }) {
   const { meta, results } = data;
   let stage, count, pct, msg;
-  if (meta.status === 'stopped' || meta.status === 'cancelled') {
+  if (meta.status === 'review') {
+    stage = STAGES.review;
+    count = `0/${meta.total}`;
+    pct = 0;
+    msg = 'Check the generated rubric against the job description, edit it if needed, then approve it to start evaluating resumes.';
+  } else if (meta.status === 'stopped' || meta.status === 'cancelled') {
     const done = results.candidates.filter(isDone).length;
     stage = meta.status === 'cancelled' ? 'Cancelled' : meta.interrupted ? 'Paused (server restarted)' : 'Paused';
     count = `${done}/${meta.total}`;
@@ -286,7 +291,7 @@ function CandidateTable({ data, rows, sort, onSort, selected, onSelect, cur }) {
       </tbody>
     </table>
     <div class="small muted" style="margin-top:8px">
-      ${rows.length} candidate(s) shown · Score = ${Math.round((1 - w) * 100)}% job fit + ${Math.round(w * 100)}% presentation · ★ = order refined by side-by-side comparison of the shortlist
+      ${rows.length} candidate(s) shown · Score = ${Math.round((1 - w) * 100)}% job fit + ${Math.round(w * 100)}% presentation · ★ = order refined by side-by-side comparison of the top ${data.meta.rerankTop ?? 15} qualified candidates
     </div>
   `;
 }
@@ -415,7 +420,16 @@ function RunPage({ data, live, load, watch }) {
   const cursor = useRowCursor(rows.filter(isDone).map((c) => c.id));
 
   const running = meta.status === 'running';
+  const reviewing = meta.status === 'review';
+  const [approving, setApproving] = useState(false);
 
+  // A freshly generated rubric must be reviewed: open it in the editor.
+  useEffect(() => {
+    if (reviewing && data.rubric && !editing) {
+      setTab(1);
+      setEditing(structuredClone(data.rubric));
+    }
+  }, [reviewing, !!data.rubric]);
   // Keep a pending transition until the server confirms it.
   useEffect(() => {
     if ((pending === 'stopping' || pending === 'cancelling') && !running) setPending(null);
@@ -490,6 +504,22 @@ function RunPage({ data, live, load, watch }) {
       dealbreakers: editing.dealbreakers.filter((c) => c.description.trim()),
     };
     if (!rubric.must_have.length) return alert('Add at least one must-have criterion.');
+    if (reviewing) {
+      if (!confirm(`Approve this rubric and start evaluating ${meta.total} resumes?`)) return;
+      setApproving(true);
+      try {
+        await api(`/api/runs/${id}/rubric/approve`, { method: 'POST', body: JSON.stringify(rubric) });
+        setEditing(null);
+        setTab(0);
+        await load();
+        watch();
+      } catch (err) {
+        alert(errorMessage(err));
+      } finally {
+        setApproving(false);
+      }
+      return;
+    }
     const paused = meta.status === 'stopped';
     const msg = paused
       ? 'Save the updated rubric? The run stays paused; Restart will re-evaluate every candidate from the beginning (profiles are reused).'
@@ -546,7 +576,7 @@ function RunPage({ data, live, load, watch }) {
         </div>
         <div class="spacer"></div>
         <${RunToggle} state=${toggle} onClick=${onToggle} />
-        ${(running || meta.status === 'stopped') &&
+        ${(running || reviewing || meta.status === 'stopped') &&
         html`<button class="danger" disabled=${!!pending} title="Cancel this run for good (finished results are kept)" onClick=${onCancel}>✕ Cancel run</button>`}
         <a class="btn" href=${`/api/runs/${id}/export.csv`}>⬇ Export CSV</a>
       </div>
@@ -579,8 +609,10 @@ function RunPage({ data, live, load, watch }) {
             <span class="spacer"></span>
             ${canEditRubric && html`<button onClick=${startEditing}>✎ Edit</button>`}
             ${editing &&
-            html`<button class="primary" onClick=${saveRubric}>Save & re-score</button>
-              <button onClick=${() => setEditing(null)}>Cancel</button>`}
+            (reviewing
+              ? html`<button class="primary" disabled=${approving} onClick=${saveRubric}>${approving ? 'Starting…' : '✓ Approve & start evaluation'}</button>`
+              : html`<button class="primary" onClick=${saveRubric}>Save & re-score</button>
+                  <button onClick=${() => setEditing(null)}>Cancel</button>`)}
           </div>
           <p class="muted small">
             Score = weighted share of criteria met (met = 1, partial = 0.5). Nice-to-have criteria count at half weight. Triggered dealbreakers disqualify a candidate.

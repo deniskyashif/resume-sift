@@ -31,6 +31,12 @@ header.top a { color: #fff; font-weight: 600; }
 header.top a.brand { display: inline-flex; align-items: center; gap: 8px; }
 header.top .crumbs { color: #9ca3af; display: flex; gap: 8px; align-items: center; }
 header.top .crumbs a { color: #d1d5db; font-weight: 400; }
+header.top a.settings-link { color: #d1d5db; font-weight: 400; }
+.settings-form { display: grid; gap: 14px; max-width: 640px; }
+.settings-form .hint { font-weight: 400; margin-top: 4px; }
+.settings-form details summary { cursor: pointer; font-weight: 600; margin-bottom: 10px; }
+.notice { background: var(--amber-soft); color: var(--amber); padding: 10px 14px; border-radius: 8px; }
+.success { background: var(--green-soft); color: var(--green); padding: 10px 14px; border-radius: 8px; }
 main { max-width: 1280px; margin: 0 auto; padding: 24px; }
 
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; margin-bottom: 20px; }
@@ -42,7 +48,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 24px; }
 .spacer { flex: 1; }
 
 label { font-weight: 600; display: block; margin-bottom: 6px; }
-input[type=text], input[type=number], input[type=search], textarea, select {
+input[type=text], input[type=number], input[type=search], input[type=password], input[type=url], textarea, select {
   width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; font: inherit; background: #fff;
 }
 textarea { min-height: 200px; resize: vertical; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }

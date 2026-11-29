@@ -1,31 +1,39 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AzureOpenAI } from 'openai';
+import { DEFAULT_API_VERSION } from './settings.js';
 
-// Carries the current run's AbortSignal down to every LLM call without threading it through each task.
+// Carries the current run's AbortSignal and model down to every LLM call without threading them through each task.
+/** @type {AsyncLocalStorage<{ signal?: AbortSignal, model?: string }>} */
 export const llmContext = new AsyncLocalStorage();
 
 /** @type {AzureOpenAI | undefined} */
 let client;
 function getClient() {
   if (!client) {
-    const { AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY, AZURE_OPENAI_DEPLOYMENT, AZURE_OPENAI_API_VERSION } = process.env;
-    if (!AZURE_OPENAI_ENDPOINT || !AZURE_OPENAI_API_KEY || !AZURE_OPENAI_DEPLOYMENT) {
-      throw new Error('Missing Azure OpenAI config. Set AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY, AZURE_OPENAI_DEPLOYMENT in .env');
-    }
-    client = new AzureOpenAI({
-      endpoint: AZURE_OPENAI_ENDPOINT,
-      apiKey: AZURE_OPENAI_API_KEY,
-      deployment: AZURE_OPENAI_DEPLOYMENT,
-      apiVersion: AZURE_OPENAI_API_VERSION || '2024-10-21',
-      maxRetries: 0,
+    if (!isConfigured()) throw new Error('Azure OpenAI is not configured. Open Settings to add your endpoint, API key and deployment.');
+    client = createClient({
+      endpoint: /** @type {string} */ (process.env.AZURE_OPENAI_ENDPOINT),
+      apiKey: /** @type {string} */ (process.env.AZURE_OPENAI_API_KEY),
+      apiVersion: process.env.AZURE_OPENAI_API_VERSION,
     });
   }
   return client;
 }
 
-export const modelName = () => process.env.AZURE_OPENAI_DEPLOYMENT || 'unknown';
+// No fixed deployment: each request's `model` picks it, so a run keeps the deployment it was created with.
+/** @param {{ endpoint: string, apiKey: string, apiVersion?: string }} opts */
+const createClient = ({ endpoint, apiKey, apiVersion }) =>
+  new AzureOpenAI({ endpoint, apiKey, apiVersion: apiVersion || DEFAULT_API_VERSION, maxRetries: 0 });
+
+// Call after the connection settings change.
+export function resetClient() {
+  client = undefined;
+}
+
+// The current run's model, or the configured deployment outside a run.
+export const modelName = () => llmContext.getStore()?.model || process.env.AZURE_OPENAI_DEPLOYMENT || 'unknown';
 export const isConfigured = () =>
-  Boolean(process.env.AZURE_OPENAI_ENDPOINT && process.env.AZURE_OPENAI_API_KEY && process.env.AZURE_OPENAI_DEPLOYMENT);
+  Boolean(process.env.AZURE_OPENAI_ENDPOINT && !process.env.AZURE_OPENAI_ENDPOINT.includes('<') && process.env.AZURE_OPENAI_API_KEY && process.env.AZURE_OPENAI_DEPLOYMENT);
 
 const abortError = () => Object.assign(new Error('Run stopped'), { name: 'AbortError' });
 
@@ -80,6 +88,9 @@ export async function completeJSON({ system, user, schemaName, schema, temperatu
         sendTemperature = false;
         continue;
       }
+      if (status === 404) {
+        throw new Error(`Deployment "${modelName()}" was not found on the configured Azure OpenAI endpoint. Runs keep the deployment they were created with.`);
+      }
       const retryable = !status || status === 429 || status >= 500;
       if (!retryable || err instanceof SyntaxError) throw err;
       const retryAfter = Number(err?.headers?.get?.('retry-after') ?? err?.headers?.['retry-after']);
@@ -88,4 +99,20 @@ export async function completeJSON({ system, user, schemaName, schema, temperatu
     }
   }
   throw lastErr;
+}
+
+/**
+ * Sends a tiny request with the given connection details to check they work. Throws a readable error otherwise.
+ * @param {{ endpoint: string, apiKey: string, deployment: string, apiVersion?: string }} opts
+ */
+export async function testConnection({ endpoint, apiKey, deployment, apiVersion }) {
+  const c = createClient({ endpoint, apiKey, apiVersion });
+  try {
+    await c.chat.completions.create({ model: deployment, messages: [{ role: 'user', content: 'Reply with OK.' }] }, { timeout: 30_000 });
+  } catch (/** @type {any} */ err) {
+    const status = err?.status;
+    if (status === 401 || status === 403) throw new Error('The API key was rejected by the endpoint');
+    if (status === 404) throw new Error(`Deployment "${deployment}" was not found, or the API version is not supported`);
+    throw new Error(`Could not connect: ${err?.message || err}`);
+  }
 }

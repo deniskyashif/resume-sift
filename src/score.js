@@ -8,7 +8,7 @@
 /** @type {Record<CriterionStatus, number>} */
 const VALUE = { met: 1, partial: 0.5, not_met: 0 };
 const NICE_TO_HAVE_FACTOR = 0.5;
-export const PRESENTATION_WEIGHT = Math.min(1, Math.max(0, Number(process.env.PRESENTATION_WEIGHT ?? 0.15)));
+export const DEFAULT_PRESENTATION_WEIGHT = 0.15;
 export const PRESENTATION_WEIGHTS = { conciseness: 0.25, structure: 0.2, readability: 0.2, impact: 0.2, consistency: 0.1, ats: 0.05 };
 
 // Weighted presentation score (0-10) from the per-dimension judgements.
@@ -40,8 +40,13 @@ export function capRecommendation(rubric, evaluation) {
 }
 
 // Deterministic score (0-100): job fit from per-criterion judgements, blended with presentation.
-/** @param {Rubric} rubric @param {Evaluation} evaluation @param {Presentation | null | undefined} presentation */
-export function computeScore(rubric, evaluation, presentation) {
+/**
+ * @param {Rubric} rubric
+ * @param {Evaluation} evaluation
+ * @param {Presentation | null | undefined} presentation
+ * @param {number} [presentationWeight] Share of the score from presentation (0-1), fixed per run.
+ */
+export function computeScore(rubric, evaluation, presentation, presentationWeight = DEFAULT_PRESENTATION_WEIGHT) {
   const byId = new Map(evaluation.criteria.map((c) => [c.id, c]));
   let total = 0;
   let got = 0;
@@ -67,12 +72,12 @@ export function computeScore(rubric, evaluation, presentation) {
   const triggered = (evaluation.dealbreakers || []).filter((d) => d.triggered && dealbreakerIds.has(d.id));
   const fitScore = total ? Math.round((got / total) * 1000) / 10 : 0;
   const pScore = presentationScore(presentation);
-  const score = pScore == null ? fitScore : Math.round(((1 - PRESENTATION_WEIGHT) * fitScore + PRESENTATION_WEIGHT * pScore * 10) * 10) / 10;
+  const score = pScore == null ? fitScore : Math.round(((1 - presentationWeight) * fitScore + presentationWeight * pScore * 10) * 10) / 10;
   return {
     score,
     fitScore,
     presentationScore: pScore,
-    presentationWeight: PRESENTATION_WEIGHT,
+    presentationWeight,
     mustMet,
     mustPartial,
     mustTotal: rubric.must_have.length,

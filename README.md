@@ -15,13 +15,10 @@ ResumeSift is a local app that reads a folder of PDF resumes (and cover letters)
 ## Download and run
 
 1. Download the zip for your platform from the [latest release](https://github.com/deniskyashif/resume-sift/releases/latest) and unzip it anywhere (a USB stick works too).
-2. Open the `.env` file next to the executable and fill in `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`. Files starting with a dot are hidden by default on macOS and Linux, so open it from a terminal in the unzipped folder:
-   - macOS: `open -e .env` (or press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd> in Finder to show hidden files)
-   - Windows: `notepad .env`
-   - Linux: `nano .env`
+2. Run it. The app opens in your browser (default `http://localhost:3000`, or the next free port). Close the terminal window to stop it.
+3. On first launch a setup page asks for your Azure OpenAI endpoint, API key and deployment. Use **Test connection** to check them, then save. You can change them later under **⚙ Settings**.
 
-   If the file is missing, run the app once and it will create one.
-3. The app opens in your browser (default `http://localhost:3000`, or the next free port). Close the terminal window to stop it.
+Settings are saved to the `.env` file next to the executable, which you can also edit by hand. Values set as environment variables take precedence and can't be changed from the settings page. Changing the deployment, shortlist size or presentation weight only affects new analyses: each analysis keeps the settings it was created with.
 
 Everything is stored next to the executable: `.env`, `runs/` (results), `cache/` (LLM outputs), `uploads/`, and `resumes/` (default resume folder). To move or back up the app, copy the whole folder.
 
@@ -43,8 +40,7 @@ Requires Node.js 22.13 or newer (see `.nvmrc`).
 
 ```bash
 npm install
-cp .env.example .env   # fill in endpoint, API key, deployment
-npm start              # http://localhost:3000
+npm start              # http://localhost:3000, asks for Azure OpenAI settings on first launch
 npm run typecheck      # JSDoc type checking with TypeScript
 npm test               # unit tests (also run before each commit and in the release workflow)
 npm run eval           # measures AI judgement quality on labelled resumes; calls Azure, see eval/README.md

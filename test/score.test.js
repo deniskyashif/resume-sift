@@ -73,6 +73,12 @@ describe('computeScore', () => {
     assert.equal(s.score, Math.round(((1 - s.presentationWeight) * 100 + s.presentationWeight * 50) * 10) / 10);
   });
 
+  test('uses the given presentation weight, so a run keeps the one it was created with', () => {
+    const s = computeScore(rubric, evaluation(allMet), /** @type {any} */ (dims(5)), 0.4);
+    assert.equal(s.presentationWeight, 0.4);
+    assert.equal(s.score, 80);
+  });
+
   test('a triggered dealbreaker disqualifies', () => {
     const s = computeScore(rubric, evaluation(allMet, { dealbreakers: [{ id: 'visa', triggered: true, evidence: 'needs visa' }] }), null);
     assert.equal(s.disqualified, true);

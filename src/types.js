@@ -4,8 +4,8 @@
  * @typedef {'strong_yes' | 'yes' | 'maybe' | 'no'} Recommendation
  * @typedef {'met' | 'partial' | 'not_met'} CriterionStatus
  * @typedef {'yes' | 'maybe' | 'no'} ReviewDecision
- * @typedef {'running' | 'stopped' | 'cancelled' | 'done' | 'error'} RunStatus
- * @typedef {'rubric' | 'analyze' | 'rerank' | 'done' | 'error' | 'stopped' | 'cancelled'} Stage
+ * @typedef {'running' | 'review' | 'stopped' | 'cancelled' | 'done' | 'error'} RunStatus
+ * @typedef {'rubric' | 'review' | 'analyze' | 'rerank' | 'done' | 'error' | 'stopped' | 'cancelled'} Stage
  * @typedef {'conciseness' | 'structure' | 'readability' | 'impact' | 'consistency' | 'ats'} PresentationDimension
  */
 
@@ -149,6 +149,7 @@
  * @property {string} folder
  * @property {string} model
  * @property {number} presentationWeight
+ * @property {number} [rerankTop] Missing on runs created before it was recorded.
  * @property {string} createdAt
  * @property {RunStatus} status
  * @property {number} total
@@ -159,6 +160,7 @@
  * @property {string} [cancelledAt]
  * @property {boolean} [interrupted]
  * @property {boolean} [rubricChanged]
+ * @property {string} [rubricApprovedAt]
  */
 
 /**
@@ -200,6 +202,15 @@
  * @property {string} defaultFolder
  * @property {boolean} configured
  * @property {string | null} model
+ */
+
+/**
+ * Response of GET /api/settings. The API key itself is never sent to the browser.
+ * @typedef {object} Settings
+ * @property {Record<string, string>} values
+ * @property {boolean} hasKey
+ * @property {string} keyHint Last characters of the API key, for recognition.
+ * @property {string[]} locked Settings set by environment variables, which the UI can't change.
  */
 
 export {};

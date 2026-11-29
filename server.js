@@ -5,6 +5,7 @@ import path from 'node:path';
 import { ROOT } from './src/store.js';
 import { markInterruptedRuns } from './src/pipeline.js';
 import { app } from './src/server/app.js';
+import { isConfigured } from './src/azure.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const server = /** @type {import('node:http').Server} */ (createAdaptorServer({ fetch: app.fetch }));
@@ -39,7 +40,7 @@ function listen(port, attemptsLeft = 20) {
     const url = `http://localhost:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
     console.log(`ResumeSift running at ${url}`);
     console.log(`Data folder: ${ROOT}`);
-    if (!process.env.AZURE_OPENAI_API_KEY) console.warn(`Warning: AZURE_OPENAI_API_KEY is not set. Edit ${path.join(ROOT, '.env')} and restart.`);
+    if (!isConfigured()) console.warn(`Azure OpenAI is not configured yet. Open ${url}/settings or edit ${path.join(ROOT, '.env')}.`);
     if (IS_COMPILED) openBrowser(url);
   };
   server.once('error', onError);
