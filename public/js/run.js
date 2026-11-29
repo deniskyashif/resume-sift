@@ -44,6 +44,7 @@ function renderControls() {
   const stopped = meta.status === 'stopped' || meta.status === 'error';
   $('#stop').hidden = !running;
   $('#resume').hidden = !stopped;
+  if (running && data.progress) renderProgress(data.progress);
   if (meta.status === 'stopped') {
     const done = results.candidates.filter((c) => c.status === 'done').length;
     $('#progress-panel').hidden = false;
@@ -292,19 +293,28 @@ $('#rubric-save').addEventListener('click', async () => {
 
 // ---------- Live progress ----------
 const STAGES = { rubric: 'Building rubric', analyze: 'Analyzing resumes', rerank: 'Comparing top candidates', done: 'Complete', error: 'Failed', stopped: 'Stopped' };
+let es = null;
+function renderProgress(p) {
+  $('#progress-panel').hidden = false;
+  $('#progress-stage').textContent = STAGES[p.stage] || p.stage;
+  $('#progress-count').textContent = `${p.done}/${p.total}${p.failed ? ` · ${p.failed} failed` : ''}`;
+  $('#progress-bar').style.width = `${p.stage === 'done' ? 100 : (p.done / p.total) * (p.stage === 'rerank' ? 100 : 95)}%`;
+  $('#progress-msg').textContent = p.message || '';
+}
+function unwatch() {
+  es?.close();
+  es = null;
+}
 function watch() {
-  const es = new EventSource(`/api/runs/${id}/events`);
+  unwatch();
+  const source = (es = new EventSource(`/api/runs/${id}/events`));
   let lastReload = 0;
-  es.onmessage = async (e) => {
+  source.onmessage = async (e) => {
     const p = JSON.parse(e.data);
-    if (p.stage === 'idle') return es.close();
-    $('#progress-panel').hidden = false;
-    $('#progress-stage').textContent = STAGES[p.stage] || p.stage;
-    $('#progress-count').textContent = `${p.done}/${p.total}${p.failed ? ` · ${p.failed} failed` : ''}`;
-    $('#progress-bar').style.width = `${p.stage === 'done' ? 100 : (p.done / p.total) * (p.stage === 'rerank' ? 100 : 95)}%`;
-    $('#progress-msg').textContent = p.message || '';
+    if (p.stage === 'idle') return source.close();
+    renderProgress(p);
     if (p.stage === 'done' || p.stage === 'error' || p.stage === 'stopped') {
-      es.close();
+      source.close();
       await load();
       if (p.stage !== 'stopped') setTimeout(() => ($('#progress-panel').hidden = true), 2500);
     } else if (Date.now() - lastReload > 4000) {
@@ -312,11 +322,18 @@ function watch() {
       load();
     }
   };
-  es.onerror = () => es.close();
+  source.onerror = () => source.close();
 }
 
 await load();
 if (data.meta.status === 'running') watch();
+
+addEventListener('pagehide', unwatch);
+addEventListener('pageshow', async (e) => {
+  if (!e.persisted) return;
+  await load();
+  if (data.meta.status === 'running') watch();
+});
 
 // ---------- Keyboard ----------
 const cursor = rowCursor('#table tbody tr[data-id]');
