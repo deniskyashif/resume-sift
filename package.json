@@ -4,10 +4,14 @@
   "description": "Ranks PDF resumes against job requirements using Azure OpenAI, with a local web UI.",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
+    "prepare": "git config core.hooksPath .githooks || true",
     "build": "bun scripts/build.js",
     "release": "bun scripts/release.js"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "dependencies": {
     "openai": "^7.65.0",
     "pdfjs-dist": "^6.5.438"

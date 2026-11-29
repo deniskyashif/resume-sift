@@ -31,6 +31,8 @@ The builds are not code-signed, so the first launch needs one extra step:
 
 ## Run from source
 
+Requires Node.js 22.13 or newer (see `.nvmrc`).
+
 ```bash
 npm install
 cp .env.example .env   # fill in endpoint, API key, deployment
