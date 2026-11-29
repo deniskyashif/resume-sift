@@ -8,6 +8,15 @@ const ranked = results.candidates.filter((x) => x.status === 'done');
 const idx = ranked.findIndex((x) => x.id === cid);
 const c = results.candidates.find((x) => x.id === cid);
 
+function scoreBreakdown(c) {
+  if (c.presentationScore == null) return `<div><b>Overall score ${c.score}/100</b> = job fit ${c.fitScore}/100 (how well the résumé matches the role's requirements)</div>`;
+  const w = c.presentationWeight ?? 0.15;
+  const fitPct = Math.round((1 - w) * 100);
+  const presPct = Math.round(w * 100);
+  return `<div><b>Overall score ${c.score}/100</b> = ${fitPct}% × job fit <b>${c.fitScore}/100</b> + ${presPct}% × résumé presentation <b>${c.presentationScore}/10</b></div>
+    <div style="padding-left:12px">Job fit: weighted share of must-have and nice-to-have requirements met. Presentation: quality of the résumé itself (conciseness, structure, readability, impact, consistency, ATS-friendliness).</div>`;
+}
+
 header([{ label: meta.name || meta.title || 'Analysis', href: `/run?id=${runId}` }, { label: c ? candName(c) : 'Candidate' }]);
 
 if (!c || c.status !== 'done') {
@@ -107,11 +116,11 @@ if (!c || c.status !== 'done') {
         </div>
         <p style="margin-top:16px;font-size:15px">${esc(e.fit_summary)}</p>
         ${e.brief ? `<p class="small muted" style="margin-top:-6px"><b>Brief:</b> ${esc(e.brief)}</p>` : ''}
-        <div class="row small muted">
-          ${c.presentationScore != null ? `<span>Score = job fit <b>${c.fitScore}</b> blended with presentation <b>${c.presentationScore}/10</b></span>` : ''}
-          <span>Must-haves: <b>${c.mustMet}/${c.mustTotal}</b> met${c.mustPartial ? `, ${c.mustPartial} partial` : ''}</span>
-          <span>Nice-to-haves: <b>${c.niceMet}/${c.niceTotal}</b></span>
-          ${c.rerankRationale ? `<span>★ ${esc(c.rerankRationale)}</span>` : ''}
+        <div class="small muted" style="display:flex;flex-direction:column;gap:4px">
+          ${scoreBreakdown(c)}
+          <div><b>Must-have requirements:</b> ${c.mustTotal ? `${c.mustMet} of ${c.mustTotal} fully met${c.mustPartial ? `, ${c.mustPartial} partially met` : ''}${c.mustTotal - c.mustMet - c.mustPartial > 0 ? `, ${c.mustTotal - c.mustMet - c.mustPartial} not met` : ''}` : 'none defined for this role'}</div>
+          <div><b>Nice-to-have requirements:</b> ${c.niceTotal ? `${c.niceMet} of ${c.niceTotal} met` : 'none defined for this role'}</div>
+          ${c.rerankRationale ? `<div>★ ${esc(c.rerankRationale)}</div>` : ''}
         </div>
         ${SEGMENTATION_NOTE[c.segmentation] ? `<div class="small" style="margin-top:8px;color:var(--amber)">⚠️ ${SEGMENTATION_NOTE[c.segmentation]}</div>` : ''}
       </section>

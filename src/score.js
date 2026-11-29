@@ -58,6 +58,7 @@ export function computeScore(rubric, evaluation, presentation) {
     score,
     fitScore,
     presentationScore: pScore,
+    presentationWeight: PRESENTATION_WEIGHT,
     mustMet,
     mustPartial,
     mustTotal: rubric.must_have.length,
