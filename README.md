@@ -1,16 +1,20 @@
-# Resume Reviewer
+<p align="center"><img src="public/logo.svg" alt="ResumeSift logo" width="72" height="72"></p>
 
-Resume Reviewer is a local app that reads a folder of PDF resumes (and cover letters), compares each candidate against the requirements of a position using Azure OpenAI, and ranks them. For every requirement it explains the candidate's strengths and weaknesses, with supporting evidence from their documents, in a web UI.
+# ResumeSift
 
-**Why it's useful:** screening a large pile of resumes is slow, repetitive and inconsistent. Resume Reviewer does the first read for you, applying the same criteria to everyone, so you can see at a glance who looks strongest and why.
+*Find the top of the pile, and see why they're there.*
+
+ResumeSift is a local app that reads a folder of PDF resumes (and cover letters), compares each candidate against the requirements of a position using Azure OpenAI, and ranks them. For every requirement it explains the candidate's strengths and weaknesses, with supporting evidence from their documents, in a web UI.
+
+**Why it's useful:** screening a large pile of resumes is slow, repetitive and inconsistent. ResumeSift does the first read for you, applying the same criteria to everyone, so you can see at a glance who looks strongest and why.
 
 **It helps humans review, not decide.** The ranking and explanations are an aid to a human reviewer, not a verdict. Every score comes with reasoning you can check against the resume, so people stay in charge of the final decision. Questionnaire pages that may contain protected attributes are never sent to the LLM.
 
-**[⬇ Download for macOS, Windows or Linux](https://github.com/deniskyashif/resume-reviewer/releases)**, with no installation required.
+**[⬇ Download for macOS, Windows or Linux](https://github.com/deniskyashif/resume-sift/releases)**, with no installation required.
 
 ## Download and run
 
-1. Download the zip for your platform from the [latest release](https://github.com/deniskyashif/resume-reviewer/releases/latest) and unzip it anywhere (a USB stick works too).
+1. Download the zip for your platform from the [latest release](https://github.com/deniskyashif/resume-sift/releases/latest) and unzip it anywhere (a USB stick works too).
 2. Open the `.env` file next to the executable and fill in `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_DEPLOYMENT`. Files starting with a dot are hidden by default on macOS and Linux, so open it from a terminal in the unzipped folder:
    - macOS: `open -e .env` (or press <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd> in Finder to show hidden files)
    - Windows: `notepad .env`
@@ -26,10 +30,10 @@ Everything is stored next to the executable: `.env`, `runs/` (results), `cache/`
 The builds are not code-signed, so the first launch needs one extra step:
 
 - **macOS:** in Terminal, inside the unzipped folder, run
-  `xattr -d com.apple.quarantine ./resume-reviewer-macos-*`, then `./resume-reviewer-macos-arm64` (Apple Silicon) or `./resume-reviewer-macos-x64` (Intel).
+  `xattr -d com.apple.quarantine ./resumesift-macos-*`, then `./resumesift-macos-arm64` (Apple Silicon) or `./resumesift-macos-x64` (Intel).
   Alternatively try to open it once, then allow it under System Settings → Privacy & Security → "Open Anyway".
 - **Windows:** if SmartScreen shows "Windows protected your PC", click **More info → Run anyway**.
-- **Linux:** `chmod +x resume-reviewer-linux-x64 && ./resume-reviewer-linux-x64`.
+- **Linux:** `chmod +x resumesift-linux-x64 && ./resumesift-linux-x64`.
 
 **Privacy:** resumes and cover letters are sent only to the Azure OpenAI resource you configure. The server listens on `127.0.0.1` only. Questionnaire pages (which may contain protected attributes) are never sent to the LLM.
 

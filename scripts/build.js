@@ -9,10 +9,10 @@ const DIST = path.join(ROOT, 'dist');
 const ASSETS = path.join(ROOT, 'src', 'assets.gen.js');
 
 const TARGETS = {
-  'bun-darwin-arm64': 'resume-reviewer-macos-arm64',
-  'bun-darwin-x64': 'resume-reviewer-macos-x64',
-  'bun-windows-x64': 'resume-reviewer-windows-x64.exe',
-  'bun-linux-x64': 'resume-reviewer-linux-x64',
+  'bun-darwin-arm64': 'resumesift-macos-arm64',
+  'bun-darwin-x64': 'resumesift-macos-x64',
+  'bun-windows-x64': 'resumesift-windows-x64.exe',
+  'bun-linux-x64': 'resumesift-linux-x64',
 };
 
 async function walk(dir) {

@@ -1,4 +1,5 @@
 import { api, $, qs, esc, header, scoreRing, scoreBar, recBadge, candName, allCriteria, STATUS_ICON, REVIEW_LABEL } from './common.js';
+import { initKeys, focusInput } from './keys.js';
 
 const runId = qs('run');
 const cid = qs('c');
@@ -11,8 +12,9 @@ header([{ label: meta.name || meta.title || 'Analysis', href: `/run?id=${runId}`
 
 if (!c || c.status !== 'done') {
   $('#content').innerHTML = `<div class="panel error">${c ? esc(c.error) : 'Candidate not found'}</div>`;
+  initKeys([{ keys: 'u', desc: 'back to ranking', hint: true, run: () => (location.href = `/run?id=${runId}`) }]);
 } else {
-  document.title = `${candName(c)} – Resume Reviewer`;
+  document.title = `${candName(c)} – ResumeSift`;
   const p = c.profile;
   const e = c.evaluation;
   const crit = allCriteria(rubric);
@@ -122,7 +124,7 @@ if (!c || c.status !== 'done') {
           .map(([k, label]) => `<button type="button" data-decision="${k}" class="${review.decision === k ? 'active' : ''}">${label}</button>`)
           .join('')}</div>
         <textarea id="review-notes" maxlength="5000" placeholder="Brief notes about this candidate…">${esc(review.notes || '')}</textarea>
-        <div class="small muted" id="review-status">${review.updatedAt ? `Saved ${new Date(review.updatedAt).toLocaleString()}` : 'Keys: Y / M / N to mark'}</div>
+        <div class="small muted" id="review-status">${review.updatedAt ? `Saved ${new Date(review.updatedAt).toLocaleString()}` : 'Keys: y / m / n to mark'}</div>
       </section>
 
       <div class="grid cols-2">
@@ -174,9 +176,14 @@ if (!c || c.status !== 'done') {
   document.body.append(rail);
   const links = new Map([...rail.querySelectorAll('a')].map((a) => [a.dataset.target, a]));
   const visible = new Set();
+  let cur = -1;
+  const inView = (s) => {
+    const r = s.getBoundingClientRect();
+    return r.bottom > 0 && r.top < innerHeight;
+  };
   const setActive = () => {
-    const cur = sections.find((s) => visible.has(s.id));
-    links.forEach((a, id) => a.classList.toggle('active', cur?.id === id));
+    const act = (cur >= 0 && inView(sections[cur]) ? sections[cur] : null) || sections.find((s) => visible.has(s.id));
+    links.forEach((a, id) => a.classList.toggle('active', act?.id === id));
   };
   const io = new IntersectionObserver((entries) => {
     entries.forEach((en) => (en.isIntersecting ? visible.add(en.target.id) : visible.delete(en.target.id)));
@@ -224,16 +231,35 @@ if (!c || c.status !== 'done') {
     }
   });
 
-  document.addEventListener('keydown', (ev) => {
-    if (ev.target.matches('input, textarea')) return;
-    const key = { y: 'yes', m: 'maybe', n: 'no' }[ev.key.toLowerCase()];
-    if (key && !ev.metaKey && !ev.ctrlKey && !ev.altKey) return setDecision(key);
-    if ((ev.key === 'j' || ev.key === 'k') && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
-      const i = sections.findIndex((s) => visible.has(s.id));
-      const t = sections[Math.max(0, Math.min(sections.length - 1, (i < 0 ? 0 : i) + (ev.key === 'j' ? 1 : -1)))];
-      return t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const go = (x) => x && (location.href = `/candidate?run=${runId}&c=${x.id}`);
+  const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+  const hop = (d) => {
+    if (cur < 0 || !inView(sections[cur])) {
+      const tops = sections.map((s) => s.getBoundingClientRect().top - 16);
+      cur = Math.max(0, tops.findLastIndex((t) => t <= 4));
     }
-    if (ev.key === 'ArrowLeft' && prev) location.href = `/candidate?run=${runId}&c=${prev.id}`;
-    if (ev.key === 'ArrowRight' && next) location.href = `/candidate?run=${runId}&c=${next.id}`;
+    cur = Math.max(0, Math.min(sections.length - 1, cur + d));
+    sections.forEach((s, i) => s.classList.toggle('kb-cur', i === cur));
+    sections[cur].scrollIntoView({ behavior: smooth(), block: 'start' });
+    setActive();
+  };
+  initKeys([
+    { keys: 'j', desc: 'next section', hint: true, run: () => hop(1) },
+    { keys: 'k', desc: 'previous section', hint: true, run: () => hop(-1) },
+    { keys: 'gg', desc: 'first section', run: () => { cur = -1; scrollTo({ top: 0, behavior: smooth() }); } },
+    { keys: 'G', desc: 'last section', run: () => { cur = sections.length - 1; sections.forEach((x, i) => x.classList.toggle('kb-cur', i === cur)); scrollTo({ top: document.documentElement.scrollHeight, behavior: smooth() }); setActive(); } },
+    { keys: 'h', desc: 'previous candidate', hint: true, run: () => go(prev) },
+    { keys: 'l', desc: 'next candidate', hint: true, run: () => go(next) },
+    { keys: 'y', desc: 'mark Yes', hint: true, run: () => setDecision('yes') },
+    { keys: 'm', desc: 'mark Maybe', hint: true, run: () => setDecision('maybe') },
+    { keys: 'n', desc: 'mark No', hint: true, run: () => setDecision('no') },
+    { keys: 'i', desc: 'edit notes', hint: true, run: () => focusInput(notesEl) },
+    { keys: 'o', desc: 'open PDF', hint: true, run: () => window.open(`/api/runs/${runId}/pdf/${c.id}`, '_blank') },
+    { keys: 'u', desc: 'back to ranking', hint: true, run: () => (location.href = `/run?id=${runId}`) },
+  ]);
+  document.addEventListener('keydown', (ev) => {
+    if (ev.target.matches('input, textarea') || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.key === 'ArrowLeft') go(prev);
+    if (ev.key === 'ArrowRight') go(next);
   });
 }

@@ -26,7 +26,7 @@ jobs:
         run: |
           mkdir -p release
           cd dist
-          for bin in resume-reviewer-*; do
+          for bin in resumesift-*; do
             name="${bin%.exe}"
             mkdir -p "pkg/$name"
             cp "$bin" .env ../README.md ../LICENSE "pkg/$name/"

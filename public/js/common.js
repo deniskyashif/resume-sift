@@ -46,7 +46,7 @@ export function fmtDate(iso) {
 export function header(crumbs = []) {
   const el = document.createElement('header');
   el.className = 'top';
-  el.innerHTML = `<a href="/">📄 Resume Reviewer</a><div class="crumbs">${crumbs
+  el.innerHTML = `<a href="/" class="brand"><img src="/logo.svg" alt="" width="22" height="22">ResumeSift</a><div class="crumbs">${crumbs
     .map((c) => `<span>/</span>${c.href ? `<a href="${c.href}">${esc(c.label)}</a>` : `<span>${esc(c.label)}</span>`}`)
     .join('')}</div>`;
   document.body.prepend(el);

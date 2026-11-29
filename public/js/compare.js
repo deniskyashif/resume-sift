@@ -1,4 +1,5 @@
 import { api, $, qs, esc, header, scoreRing, recBadge, candName, allCriteria, STATUS_ICON } from './common.js';
+import { initKeys, pageScroll } from './keys.js';
 
 const runId = qs('run');
 const ids = (qs('ids') || '').split(',').filter(Boolean);
@@ -45,3 +46,15 @@ if (cs.length < 2) {
     <div class="small muted" style="margin-top:8px">Hover a ✅/⚠️/❌ cell to see the evidence.</div>
   </section>`;
 }
+
+const back = () => (location.href = `/run?id=${runId}`);
+const wrap = document.querySelector('section.panel');
+initKeys([
+  { keys: 'j', desc: 'scroll down', hint: true, run: () => pageScroll(1, 0.3) },
+  { keys: 'k', desc: 'scroll up', hint: true, run: () => pageScroll(-1, 0.3) },
+  { keys: 'h', desc: 'scroll left', hint: true, run: () => wrap?.scrollBy({ left: -240, behavior: 'smooth' }) },
+  { keys: 'l', desc: 'scroll right', hint: true, run: () => wrap?.scrollBy({ left: 240, behavior: 'smooth' }) },
+  { keys: 'gg', desc: 'top', run: () => scrollTo({ top: 0 }) },
+  { keys: 'G', desc: 'bottom', run: () => scrollTo({ top: document.body.scrollHeight }) },
+  { keys: 'u', desc: 'back to ranking', hint: true, run: back },
+]);

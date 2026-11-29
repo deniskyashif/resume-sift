@@ -273,7 +273,7 @@ function listen(port, attemptsLeft = 20) {
   const onListening = () => {
     server.off('error', onError);
     const url = `http://localhost:${server.address().port}`;
-    console.log(`Resume Reviewer running at ${url}`);
+    console.log(`ResumeSift running at ${url}`);
     console.log(`Data folder: ${ROOT}`);
     if (!process.env.AZURE_OPENAI_API_KEY) console.warn(`Warning: AZURE_OPENAI_API_KEY is not set. Edit ${path.join(ROOT, '.env')} and restart.`);
     if (IS_COMPILED) openBrowser(url);

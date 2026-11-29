@@ -1,4 +1,5 @@
 import { api, $, qs, esc, header, scoreBar, recBadge, candName, fmtDate, histogram, STATUS_ICON, reviewBadge } from './common.js';
+import { initKeys, rowCursor, focusInput, pageScroll } from './keys.js';
 
 const id = qs('id');
 let data;
@@ -9,12 +10,13 @@ let editing = null;
 header([{ label: 'Analysis' }]);
 $('#export').href = `/api/runs/${id}/export.csv`;
 
-document.querySelectorAll('.tabs button').forEach((b) =>
-  b.addEventListener('click', () => {
-    document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
-    document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== b.dataset.tab));
-  }),
-);
+const tabs = [...document.querySelectorAll('.tabs button')];
+const showTab = (b) => {
+  tabs.forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== b.dataset.tab));
+};
+tabs.forEach((b) => b.addEventListener('click', () => showTab(b)));
+tabs.forEach((b, i) => (b.title = `Key: ${i + 1}`));
 ['#q', '#min', '#rec', '#review-filter', '#hide-dq', '#show-errors'].forEach((s) => $(s).addEventListener('input', renderTable));
 $('#compare').addEventListener('click', () => (location.href = `/compare?run=${id}&ids=${[...selected].join(',')}`));
 
@@ -25,7 +27,7 @@ async function load() {
 
 function render() {
   const { meta, rubric } = data;
-  document.title = `${meta.name || meta.title || 'Analysis'} – Resume Reviewer`;
+  document.title = `${meta.name || meta.title || 'Analysis'} – ResumeSift`;
   $('#title').textContent = meta.name || meta.title || 'Analysis in progress…';
   $('#subtitle').textContent = `${meta.title && meta.name ? meta.title + ' · ' : ''}${fmtDate(meta.createdAt)} · ${meta.total} resumes · model: ${meta.model}`;
   $('#job').textContent = meta.jobPrompt;
@@ -149,7 +151,7 @@ function renderTable() {
       const role = [p.current_role, p.current_company].filter(Boolean).join(' @ ') || p.headline;
       const meta = [role, p.location, p.total_years_experience ? `${p.total_years_experience}y exp` : ''].filter(Boolean).join(' · ');
       const sub = [c.fitScore != null ? `fit ${Math.round(c.fitScore)}` : '', c.presentationScore != null ? `pres ${c.presentationScore}/10` : ''].filter(Boolean).join(' · ');
-      return `<tr class="${c.disqualified ? 'dq' : ''}">
+      return `<tr data-id="${c.id}" class="${c.disqualified ? 'dq' : ''}">
         <td><input type="checkbox" data-sel="${c.id}" ${selected.has(c.id) ? 'checked' : ''}></td>
         <td class="nowrap"><b>${c.rank}</b>${c.llmRank ? ' <span title="Refined by side-by-side comparison" class="small">★</span>' : ''}</td>
         <td class="cand-cell">
@@ -164,6 +166,7 @@ function renderTable() {
       </tr>`;
     })
     .join('')}</tbody></table><div class="small muted" style="margin-top:8px">${rows.length} candidate(s) shown · Score = ${Math.round((1 - (data.meta.presentationWeight ?? 0)) * 100)}% job fit + ${Math.round((data.meta.presentationWeight ?? 0) * 100)}% presentation · ★ = order refined by side-by-side comparison of the shortlist</div>`;
+  cursor.refresh();
   document.querySelectorAll('[data-sort]').forEach((h) =>
     h.addEventListener('click', () => {
       const k = h.dataset.sort;
@@ -179,10 +182,14 @@ function renderTable() {
         selected.delete(cb.dataset.sel);
         cb.checked = false;
       }
-      $('#compare').textContent = `Compare (${selected.size})`;
-      $('#compare').disabled = selected.size < 2;
+      updateCompare();
     }),
   );
+}
+
+function updateCompare() {
+  $('#compare').textContent = `Compare (${selected.size})`;
+  $('#compare').disabled = selected.size < 2;
 }
 
 // ---------- Rubric ----------
@@ -310,3 +317,32 @@ function watch() {
 
 await load();
 if (data.meta.status === 'running') watch();
+
+// ---------- Keyboard ----------
+const cursor = rowCursor('#table tbody tr[data-id]');
+const onRanking = () => tabs[0].classList.contains('active') && !editing;
+const nav = (delta) => (onRanking() ? cursor.move(delta) : pageScroll(delta, 0.3));
+const withRow = (fn) => () => {
+  const r = cursor.current();
+  if (r && onRanking()) fn(r);
+};
+initKeys([
+  { keys: 'j', desc: 'next candidate', hint: true, run: () => nav(1) },
+  { keys: 'k', desc: 'previous candidate', hint: true, run: () => nav(-1) },
+  { keys: 'gg', desc: 'first candidate / top', run: () => (onRanking() ? cursor.to(true) : scrollTo({ top: 0 })) },
+  { keys: 'G', desc: 'last candidate / bottom', run: () => (onRanking() ? cursor.to(false) : scrollTo({ top: document.body.scrollHeight })) },
+  { keys: 'Enter', label: 'Enter / o', desc: 'open candidate', hint: true, run: withRow((r) => r.querySelector('a')?.click()) },
+  { keys: 'o', desc: 'open candidate', run: withRow((r) => r.querySelector('a')?.click()) },
+  { keys: 'x', desc: 'select for compare', hint: true, run: withRow((r) => r.querySelector('[data-sel]')?.click()) },
+  { keys: 'c', desc: 'compare selected', hint: true, run: () => !$('#compare').disabled && $('#compare').click() },
+  { keys: '/', desc: 'search', hint: true, run: () => focusInput($('#q')) },
+  { keys: '1', desc: 'Ranking tab', run: () => showTab(tabs[0]) },
+  { keys: '2', desc: 'Rubric tab', run: () => showTab(tabs[1]) },
+  { keys: '3', desc: 'Job description tab', run: () => showTab(tabs[2]) },
+  { keys: 'h', desc: 'previous tab', hint: true, run: () => showTab(tabs[Math.max(0, tabs.findIndex((t) => t.classList.contains('active')) - 1)]) },
+  { keys: 'l', desc: 'next tab', hint: true, run: () => showTab(tabs[Math.min(tabs.length - 1, tabs.findIndex((t) => t.classList.contains('active')) + 1)]) },
+  { keys: 'e', desc: 'edit rubric', run: () => { showTab(tabs[1]); if (!$('#rubric-edit').hidden) $('#rubric-edit').click(); } },
+  { keys: 's', desc: 'stop analysis', run: () => !$('#stop').hidden && $('#stop').click() },
+  { keys: 'r', desc: 'resume analysis', run: () => !$('#resume').hidden && $('#resume').click() },
+  { keys: 'u', desc: 'back to all analyses', hint: true, run: () => (location.href = '/') },
+]);

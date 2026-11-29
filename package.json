@@ -1,5 +1,5 @@
 {
-  "name": "resume-reviewer",
+  "name": "resumesift",
   "version": "1.0.1",
   "description": "Helps human reviewers screen PDF resumes: ranks candidates against job requirements using Azure OpenAI and explains strengths and weaknesses per requirement in a local web UI.",
   "scripts": {
@@ -20,6 +20,6 @@
   "author": "Denis Kyashif",
   "repository": {
     "type": "git",
-    "url": "https://github.com/deniskyashif/resume-reviewer.git"
+    "url": "https://github.com/deniskyashif/resume-sift.git"
   }
 }

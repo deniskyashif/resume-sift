@@ -1,4 +1,5 @@
 import { api, $, esc, fmtDate, header, scoreColor } from './common.js';
+import { initKeys, rowCursor, focusInput } from './keys.js';
 
 header();
 
@@ -66,7 +67,7 @@ async function loadRuns() {
   }
   $('#runs').innerHTML = `<table><thead><tr><th>Position</th><th>Created</th><th>Status</th><th>Candidates</th><th>Top candidates</th><th></th></tr></thead><tbody>${runs
     .map(
-      (r) => `<tr>
+      (r) => `<tr data-id="${r.id}">
         <td><a href="/run?id=${r.id}"><b>${esc(r.name || r.title || 'Untitled')}</b></a>${r.name && r.title ? `<div class="small muted">${esc(r.title)}</div>` : ''}</td>
         <td class="muted">${fmtDate(r.createdAt)}</td>
         <td>${r.status === 'running' ? `<span class="badge maybe">Running ${r.progress ? `${r.progress.done}/${r.progress.total}` : ''}</span>` : r.status === 'stopped' ? `<span class="badge maybe" title="${r.interrupted ? 'Interrupted by server restart' : 'Stopped'}">Stopped ${r.analyzed}/${r.total}</span>` : r.status === 'error' ? `<span class="badge no" title="${esc(r.error)}">Error</span>` : '<span class="badge strong_yes">Done</span>'}</td>
@@ -76,6 +77,7 @@ async function loadRuns() {
       </tr>`,
     )
     .join('')}</tbody></table>`;
+  cursor.refresh();
   document.querySelectorAll('[data-del]').forEach((b) =>
     b.addEventListener('click', async () => {
       if (!confirm('Delete this analysis?')) return;
@@ -89,3 +91,18 @@ async function loadRuns() {
   );
 }
 loadRuns();
+
+const cursor = rowCursor('#runs tbody tr');
+const delBtn = () => cursor.current()?.querySelector('[data-del]');
+initKeys([
+  { keys: 'j', desc: 'next analysis', hint: true, run: () => cursor.move(1) },
+  { keys: 'k', desc: 'previous analysis', hint: true, run: () => cursor.move(-1) },
+  { keys: 'gg', desc: 'first analysis', run: () => cursor.to(true) },
+  { keys: 'G', desc: 'last analysis', run: () => cursor.to(false) },
+  { keys: 'Enter', label: 'Enter / o', desc: 'open analysis', hint: true, run: () => cursor.current()?.querySelector('a')?.click() },
+  { keys: 'o', desc: 'open analysis', run: () => cursor.current()?.querySelector('a')?.click() },
+  { keys: 'dd', desc: 'delete analysis', run: () => delBtn()?.click() },
+  { keys: 'i', desc: 'new analysis: focus requirements', hint: true, run: () => focusInput($('#prompt')) },
+  { keys: 'a', desc: 'new analysis: focus name', run: () => focusInput($('#name')) },
+  { keys: '/', desc: 'focus requirements', run: () => focusInput($('#prompt')) },
+]);

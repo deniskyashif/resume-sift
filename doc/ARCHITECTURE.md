@@ -1,6 +1,6 @@
 # Architecture
 
-Resume Reviewer is a single-process app, run from source with Node.js or distributed as a compiled Bun executable. It takes a job description and a set of PDF resumes. It turns the job description into a rubric, analyzes each resume with Azure OpenAI, scores and ranks the candidates, and shows the results in a browser UI.
+ResumeSift is a single-process app, run from source with Node.js or distributed as a compiled Bun executable. It takes a job description and a set of PDF resumes. It turns the job description into a rubric, analyzes each resume with Azure OpenAI, scores and ranks the candidates, and shows the results in a browser UI.
 
 This document covers how the system is built and how data moves through it. For the scoring rules (criteria values, presentation dimensions, weights), see [METHODOLOGY.md](METHODOLOGY.md).
 
