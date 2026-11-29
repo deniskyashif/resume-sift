@@ -15,7 +15,7 @@ document.querySelectorAll('.tabs button').forEach((b) =>
     document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== b.dataset.tab));
   }),
 );
-['#q', '#min', '#rec', '#hide-dq', '#show-errors'].forEach((s) => $(s).addEventListener('input', renderTable));
+['#q', '#min', '#rec', '#review-filter', '#hide-dq', '#show-errors'].forEach((s) => $(s).addEventListener('input', renderTable));
 $('#compare').addEventListener('click', () => (location.href = `/compare?run=${id}&ids=${[...selected].join(',')}`));
 
 async function load() {
@@ -105,11 +105,16 @@ function filtered() {
   const q = $('#q').value.trim().toLowerCase();
   const min = Number($('#min').value) || 0;
   const rec = $('#rec').value;
+  const reviewF = $('#review-filter').value;
   const showErr = $('#show-errors').checked;
   return data.results.candidates.filter((c) => {
     if (c.status !== 'done') return showErr;
     if ($('#hide-dq').checked && c.disqualified) return false;
     if (c.score < min) return false;
+    if (reviewF) {
+      const d = data.reviews?.[c.id]?.decision || 'none';
+      if (!reviewF.split(',').includes(d)) return false;
+    }
     if (rec && REC_ORDER[c.evaluation.recommendation] > REC_ORDER[rec]) return false;
     if (q) {
       const hay = [candName(c), c.profile.headline, c.profile.current_role, c.profile.current_company, c.profile.location, ...c.profile.skills, c.file, data.reviews?.[c.id]?.notes || ''].join(' ').toLowerCase();
@@ -122,6 +127,7 @@ function filtered() {
 function renderTable() {
   if (!data) return;
   const rows = filtered();
+  $('#count').textContent = `${rows.length} of ${data.results.candidates.length} candidates`;
   const f = sorters[sort.key];
   rows.sort((a, b) => {
     const x = f(a), y = f(b);

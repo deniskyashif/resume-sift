@@ -38,7 +38,7 @@ if (!c || c.status !== 'done') {
   const dbItems = rubric.dealbreakers.map((d) => ({ d, ev: e.dealbreakers.find((x) => x.id === d.id) }));
   const dbTriggered = dbItems.filter((x) => x.ev?.triggered).length;
   const dealbreakers = dbItems.length
-    ? `<section class="panel dealbreakers ${dbTriggered ? 'triggered' : 'clear'}">
+    ? `<section class="panel dealbreakers ${dbTriggered ? 'triggered' : 'clear'}" id="s-dealbreakers" data-nav="Dealbreakers">
         <h2>${dbTriggered ? `⛔ ${dbTriggered} dealbreaker${dbTriggered > 1 ? 's' : ''} triggered` : '✅ No dealbreakers triggered'}</h2>
         ${dbItems
           .map(({ d, ev }) => `<div class="db-item">
@@ -60,7 +60,7 @@ if (!c || c.status !== 'done') {
   const SEV_ICON = { high: '🔴', medium: '🟠', low: '🟡' };
   const L = c.layout;
   const presentationPanel = pr
-    ? `<section class="panel">
+    ? `<section class="panel" id="s-presentation" data-nav="Presentation">
         <h2>📄 Presentation <span class="muted" style="font-weight:normal">· ${c.presentationScore}/10</span></h2>
         <p>${esc(pr.summary)}</p>
         <div class="grid cols-2" style="gap:6px 24px">${Object.entries(DIM_LABEL)
@@ -92,7 +92,7 @@ if (!c || c.status !== 'done') {
   </div>
   <div class="split">
     <div>
-      <section class="panel">
+      <section class="panel" id="s-summary" data-nav="Summary">
         <div class="row" style="align-items:flex-start;gap:20px">
           ${scoreRing(c.score)}
           <div style="flex:1;min-width:240px">
@@ -116,7 +116,7 @@ if (!c || c.status !== 'done') {
 
       ${dealbreakers}
 
-      <section class="panel review-panel">
+      <section class="panel review-panel" id="s-review" data-nav="Your review">
         <h2>📝 Your review</h2>
         <div class="decisions">${Object.entries(REVIEW_LABEL)
           .map(([k, label]) => `<button type="button" data-decision="${k}" class="${review.decision === k ? 'active' : ''}">${label}</button>`)
@@ -126,11 +126,11 @@ if (!c || c.status !== 'done') {
       </section>
 
       <div class="grid cols-2">
-        <section class="panel strengths"><h2>💪 Strengths</h2><ul class="bullets">${e.strengths.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>
-        <section class="panel weaknesses"><h2>⚠️ Weaknesses / gaps</h2><ul class="bullets">${e.weaknesses.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>
+        <section class="panel strengths" id="s-strengths" data-nav="Strengths"><h2>💪 Strengths</h2><ul class="bullets">${e.strengths.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>
+        <section class="panel weaknesses" id="s-weaknesses" data-nav="Weaknesses"><h2>⚠️ Weaknesses / gaps</h2><ul class="bullets">${e.weaknesses.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>
       </div>
 
-      <section class="panel">
+      <section class="panel" id="s-requirements" data-nav="Requirements">
         <h2>Requirements breakdown</h2>
         ${critBlock('must_have', 'Must have')}
         ${critBlock('nice_to_have', 'Nice to have')}
@@ -138,12 +138,12 @@ if (!c || c.status !== 'done') {
 
       ${presentationPanel}
 
-      <section class="panel">
+      <section class="panel" id="s-questions" data-nav="Interview questions">
         <h2>🎤 Suggested interview questions</h2>
         <ol>${e.interview_questions.map((q) => `<li style="margin:6px 0">${esc(q)}</li>`).join('')}</ol>
       </section>
 
-      <section class="panel">
+      <section class="panel" id="s-experience" data-nav="Experience">
         <h2>Experience</h2>
         ${p.summary ? `<p class="muted">${esc(p.summary)}</p>` : ''}
         <div class="timeline">${p.experience
@@ -156,15 +156,39 @@ if (!c || c.status !== 'done') {
       </section>
 
       <div class="grid cols-2">
-        <section class="panel"><h2>Education</h2>${p.education.map((ed) => `<div style="margin-bottom:8px"><b>${esc(ed.degree)}</b><div class="small muted">${esc(ed.institution)}${ed.year ? ' · ' + esc(ed.year) : ''}</div></div>`).join('') || '<div class="muted">—</div>'}
+        <section class="panel" id="s-education" data-nav="Education"><h2>Education</h2>${p.education.map((ed) => `<div style="margin-bottom:8px"><b>${esc(ed.degree)}</b><div class="small muted">${esc(ed.institution)}${ed.year ? ' · ' + esc(ed.year) : ''}</div></div>`).join('') || '<div class="muted">—</div>'}
           ${p.certifications.length ? `<h3 style="margin-top:12px">Certifications</h3><ul class="bullets small">${p.certifications.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</section>
-        <section class="panel"><h2>Skills</h2>${p.skills.map((s) => `<span class="tag">${esc(s)}</span>`).join('')}
+        <section class="panel" id="s-skills" data-nav="Skills"><h2>Skills</h2>${p.skills.map((s) => `<span class="tag">${esc(s)}</span>`).join('')}
           ${p.languages.length ? `<h3 style="margin-top:12px">Languages</h3>${p.languages.map((s) => `<span class="tag">${esc(s)}</span>`).join('')}` : ''}</section>
       </div>
       <div class="small muted">Source file: ${esc(c.file)} · ${docNote}</div>
     </div>
     <div class="pdf"><iframe src="/api/runs/${runId}/pdf/${c.id}#page=${c.resumePages?.[0] || 1}&view=FitH" title="Resume PDF"></iframe></div>
   </div>`;
+
+  const sections = [...document.querySelectorAll('#content section[data-nav]')];
+  const rail = document.createElement('nav');
+  rail.className = 'nav-rail';
+  rail.setAttribute('aria-label', 'Sections');
+  rail.innerHTML = sections.map((s) => `<a href="#${s.id}" data-target="${s.id}" aria-label="${esc(s.dataset.nav)}"><i></i><span>${esc(s.dataset.nav)}</span></a>`).join('');
+  document.body.append(rail);
+  const links = new Map([...rail.querySelectorAll('a')].map((a) => [a.dataset.target, a]));
+  const visible = new Set();
+  const setActive = () => {
+    const cur = sections.find((s) => visible.has(s.id));
+    links.forEach((a, id) => a.classList.toggle('active', cur?.id === id));
+  };
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => (en.isIntersecting ? visible.add(en.target.id) : visible.delete(en.target.id)));
+    setActive();
+  }, { rootMargin: '-10% 0px -60% 0px' });
+  sections.forEach((s) => io.observe(s));
+  rail.addEventListener('click', (ev) => {
+    const a = ev.target.closest('a');
+    if (!a) return;
+    ev.preventDefault();
+    document.getElementById(a.dataset.target).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  });
 
   const statusEl = $('#review-status');
   const notesEl = $('#review-notes');
@@ -204,6 +228,11 @@ if (!c || c.status !== 'done') {
     if (ev.target.matches('input, textarea')) return;
     const key = { y: 'yes', m: 'maybe', n: 'no' }[ev.key.toLowerCase()];
     if (key && !ev.metaKey && !ev.ctrlKey && !ev.altKey) return setDecision(key);
+    if ((ev.key === 'j' || ev.key === 'k') && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      const i = sections.findIndex((s) => visible.has(s.id));
+      const t = sections[Math.max(0, Math.min(sections.length - 1, (i < 0 ? 0 : i) + (ev.key === 'j' ? 1 : -1)))];
+      return t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
     if (ev.key === 'ArrowLeft' && prev) location.href = `/candidate?run=${runId}&c=${prev.id}`;
     if (ev.key === 'ArrowRight' && next) location.href = `/candidate?run=${runId}&c=${next.id}`;
   });

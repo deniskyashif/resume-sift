@@ -45,8 +45,17 @@
           <option value="yes">Yes +</option>
           <option value="maybe">Maybe +</option>
         </select>
+        <select id="review-filter" style="width:auto">
+          <option value="">All reviews</option>
+          <option value="yes">My review: Yes</option>
+          <option value="maybe">My review: Maybe</option>
+          <option value="no">My review: No</option>
+          <option value="yes,maybe">My review: Yes + Maybe</option>
+          <option value="none">Not reviewed yet</option>
+        </select>
         <label class="check"><input type="checkbox" id="hide-dq" checked> Hide disqualified</label>
         <label class="check"><input type="checkbox" id="show-errors"> Show failed</label>
+        <span id="count" class="muted small"></span>
         <span class="spacer"></span>
         <button id="compare" class="primary" disabled>Compare (0)</button>
       </div>
