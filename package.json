@@ -4,7 +4,8 @@
   "description": "Ranks PDF resumes against job requirements using Azure OpenAI, with a local web UI.",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
-    "build": "bun scripts/build.js"
+    "build": "bun scripts/build.js",
+    "release": "bun scripts/release.js"
   },
   "type": "module",
   "dependencies": {
