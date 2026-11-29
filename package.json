@@ -1,7 +1,7 @@
 {
   "name": "resume-reviewer",
   "version": "1.0.1",
-  "description": "Ranks PDF resumes against job requirements using Azure OpenAI, with a local web UI.",
+  "description": "Helps human reviewers screen PDF resumes: ranks candidates against job requirements using Azure OpenAI and explains strengths and weaknesses per requirement in a local web UI.",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "prepare": "git config core.hooksPath .githooks || true",

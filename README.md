@@ -1,6 +1,10 @@
 # Resume Reviewer
 
-Analyzes a folder of PDF resumes against position requirements using Azure OpenAI, ranks candidates, and explains strengths/weaknesses per requirement in a web UI.
+Resume Reviewer is a local app that reads a folder of PDF resumes (and cover letters), compares each candidate against the requirements of a position using Azure OpenAI, and ranks them. For every requirement it explains the candidate's strengths and weaknesses, with supporting evidence from their documents, in a web UI.
+
+**Why it's useful:** screening a large pile of resumes is slow, repetitive and inconsistent. Resume Reviewer does the first read for you, applying the same criteria to everyone, so you can see at a glance who looks strongest and why.
+
+**It helps humans review, not decide.** The ranking and explanations are an aid to a human reviewer, not a verdict. Every score comes with reasoning you can check against the resume, so people stay in charge of the final decision. Questionnaire pages that may contain protected attributes are never sent to the LLM.
 
 **[⬇ Download for macOS, Windows or Linux](https://github.com/deniskyashif/resume-reviewer/releases)**, with no installation required.
 
