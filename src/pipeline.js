@@ -97,7 +97,7 @@ function emit(id, patch) {
  * @param {string} guidelines
  * @returns {Promise<Candidate>}
  */
-async function processFile(file, rubric, rubricKey, guidelines) {
+export async function processFile(file, rubric, rubricKey, guidelines) {
   const buf = await readFile(file);
   const fileHash = sha(buf);
   const fileName = path.basename(file);
@@ -244,6 +244,25 @@ async function execute(id, meta, { files, rubric, prior = [] }, signal) {
  */
 async function finalize(id, rubric, candidates, signal) {
   emit(id, { stage: 'rerank', message: 'Comparing top candidates…' });
+  try {
+    await rerankShortlist(rubric, candidates);
+  } catch (err) {
+    if (signal.aborted) {
+      await saveResults(id, { candidates: rankCandidates(candidates), partial: true });
+      return;
+    }
+    console.error(`[run ${id}] rerank failed`, err);
+  }
+  await saveResults(id, { candidates: rankCandidates(candidates), partial: false });
+}
+
+/**
+ * Asks the model to order the top RERANK_TOP qualified candidates and stores the order as llmRank.
+ * On failure the candidates are left without llmRank and the error is rethrown.
+ * @param {Rubric} rubric
+ * @param {Candidate[]} candidates
+ */
+export async function rerankShortlist(rubric, candidates) {
   for (const c of candidates) {
     delete c.llmRank;
     delete c.rerankRationale;
@@ -251,29 +270,18 @@ async function finalize(id, rubric, candidates, signal) {
   const shortlist = /** @type {DoneCandidate[]} */ (candidates.filter((c) => c.status === 'done' && !c.disqualified))
     .sort((a, b) => b.score - a.score)
     .slice(0, RERANK_TOP);
-  if (shortlist.length > 1) {
-    try {
-      const { ranking } = await rerankTop({ rubric, candidates: shortlist });
-      const byId = new Map(shortlist.map((c) => [c.id, c]));
-      let pos = 1;
-      for (const r of ranking) {
-        const c = byId.get(r.id);
-        if (c && c.llmRank === undefined) {
-          c.llmRank = pos++;
-          c.rerankRationale = r.rationale;
-        }
-      }
-      for (const c of shortlist) if (c.llmRank === undefined) c.llmRank = pos++;
-    } catch (err) {
-      if (signal.aborted) {
-        for (const c of shortlist) delete c.llmRank;
-        await saveResults(id, { candidates: rankCandidates(candidates), partial: true });
-        return;
-      }
-      console.error(`[run ${id}] rerank failed`, err);
+  if (shortlist.length < 2) return;
+  const { ranking } = await rerankTop({ rubric, candidates: shortlist });
+  const byId = new Map(shortlist.map((c) => [c.id, c]));
+  let pos = 1;
+  for (const r of ranking) {
+    const c = byId.get(r.id);
+    if (c && c.llmRank === undefined) {
+      c.llmRank = pos++;
+      c.rerankRationale = r.rationale;
     }
   }
-  await saveResults(id, { candidates: rankCandidates(candidates), partial: false });
+  for (const c of shortlist) if (c.llmRank === undefined) c.llmRank = pos++;
 }
 
 /** @param {{ jobPrompt: string, folder: string, name?: string }} input */

@@ -29,3 +29,6 @@ Thumbs.db
 dist/
 release/
 src/assets.gen.js
+
+# Eval run outputs (eval/baseline.json is committed)
+eval/results/

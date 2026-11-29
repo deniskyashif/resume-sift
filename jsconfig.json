@@ -21,7 +21,9 @@
   "include": [
     "server.js",
     "src/**/*.js",
-    "public/js/**/*.js"
+    "public/js/**/*.js",
+    "test/**/*.js",
+    "eval/**/*.js"
   ],
   "exclude": [
     "src/assets.gen.js",

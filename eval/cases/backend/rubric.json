@@ -1,0 +1,19 @@
+{
+  "title": "Senior Backend Engineer (Go)",
+  "summary": "Design, build and operate high-throughput Go services on Kubernetes for a payments platform.",
+  "must_have": [
+    { "id": "backend_experience", "description": "5+ years of professional backend software engineering in software engineer roles (internships, student and analyst roles do not count)", "weight": 3 },
+    { "id": "go_production", "description": "Production experience building services in Go (side projects alone are not enough)", "weight": 3 },
+    { "id": "distributed_systems", "description": "Designing and operating distributed systems or microservices", "weight": 2 },
+    { "id": "postgresql", "description": "PostgreSQL used in production systems", "weight": 2 },
+    { "id": "kubernetes", "description": "Docker and Kubernetes for deploying and operating services", "weight": 2 }
+  ],
+  "nice_to_have": [
+    { "id": "aws", "description": "Hands-on AWS experience", "weight": 3 },
+    { "id": "mentoring", "description": "Mentoring engineers or acting as tech lead", "weight": 1 },
+    { "id": "observability", "description": "Observability tooling such as Prometheus, Grafana or OpenTelemetry", "weight": 1 }
+  ],
+  "dealbreakers": [
+    { "id": "visa_sponsorship", "description": "Candidate states they require visa sponsorship to work in the EU" }
+  ]
+}

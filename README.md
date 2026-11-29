@@ -46,6 +46,8 @@ npm install
 cp .env.example .env   # fill in endpoint, API key, deployment
 npm start              # http://localhost:3000
 npm run typecheck      # JSDoc type checking with TypeScript
+npm test               # unit tests (also run before each commit and in the release workflow)
+npm run eval           # measures AI judgement quality on labelled resumes; calls Azure, see eval/README.md
 ```
 
 ## Build executables

@@ -8,6 +8,8 @@
     "build": "bun scripts/build.js",
     "release": "bun scripts/release.js",
     "typecheck": "tsc -p jsconfig.json",
+    "test": "node --test \"test/**/*.test.js\"",
+    "eval": "node --env-file-if-exists=.env eval/run.js",
     "vendor": "node scripts/vendor.js"
   },
   "type": "module",
