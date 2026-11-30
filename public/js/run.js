@@ -134,17 +134,31 @@ function RunToggle({ state, onClick }) {
   </button>`;
 }
 
-/** @param {{ data: RunDetails, live: Progress | null }} props */
-function ProgressPanel({ data, live }) {
+/** @param {{ data: RunDetails, live: Progress | null, approving: boolean, onApprove: () => void, onReview: () => void }} props */
+function ProgressPanel({ data, live, approving, onApprove, onReview }) {
   const { meta, results } = data;
   let stage, count, pct, msg;
   if (meta.status === 'review') {
-    stage = STAGES.review;
-    count = `0/${meta.total}`;
-    pct = 0;
-    msg =
-      'Check the generated rubric against the job description, edit it if needed, then approve it to start evaluating resumes.';
-  } else if (meta.status === 'stopped' || meta.status === 'cancelled') {
+    const ready = !!data.rubric;
+    return html`<section class="panel review-banner">
+      <div>
+        <b>⏸ Waiting for your approval</b>
+        <div class="small muted">
+          ${
+            ready
+              ? `Evaluation hasn't started yet. Review the rubric, edit it if needed, then approve to analyze ${meta.total} resumes.`
+              : 'Generating the rubric…'
+          }
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <button onClick=${onReview} disabled=${!ready}>Review rubric ↓</button>
+      <button class="primary" disabled=${!ready || approving} onClick=${onApprove}>
+        ${approving ? 'Starting…' : '✓ Approve & start evaluation'}
+      </button>
+    </section>`;
+  }
+  if (meta.status === 'stopped' || meta.status === 'cancelled') {
     const done = results.candidates.filter(isDone).length;
     stage = meta.status === 'cancelled' ? 'Cancelled' : meta.interrupted ? 'Paused (server restarted)' : 'Paused';
     count = `${done}/${meta.total}`;
@@ -551,9 +565,10 @@ function App() {
   const { data, live, load, watch } = useRun();
   useEffect(() => {
     if (data) {
-      document.title = `${data.meta.name || data.meta.title || 'Analysis'} – ResumeSift`;
+      const prefix = data.meta.status === 'review' ? '⏸ Action needed · ' : '';
+      document.title = `${prefix}${data.meta.name || data.meta.title || 'Analysis'} – ResumeSift`;
     }
-  }, [data?.meta.name, data?.meta.title]);
+  }, [data?.meta.name, data?.meta.title, data?.meta.status]);
   if (!data) {
     return html`<${Header} crumbs=${[{ label: 'Analysis' }]} />
       <main><h1>Loading…</h1></main>`;
@@ -571,6 +586,7 @@ function RunPage({ data, live, load, watch }) {
   const [selected, setSelected] = useState(/** @type {Set<string>} */ (new Set()));
   const [editing, setEditing] = useState(/** @type {Rubric | null} */ (null));
   const searchRef = useRef(/** @type {HTMLInputElement | null} */ (null));
+  const rubricRef = useRef(/** @type {HTMLDivElement | null} */ (null));
 
   const rows = useMemo(() => {
     const out = filterCandidates(data.results.candidates, data.reviews, filters);
@@ -664,6 +680,11 @@ function RunPage({ data, live, load, watch }) {
     setSelected(next);
   }
   const compare = () => selected.size >= 2 && (location.href = `/compare?run=${id}&ids=${[...selected].join(',')}`);
+
+  function jumpToRubric() {
+    setTab(1);
+    setTimeout(() => rubricRef.current?.scrollIntoView({ behavior: 'smooth' }));
+  }
 
   function startEditing() {
     if (data.rubric) {
@@ -794,10 +815,15 @@ function RunPage({ data, live, load, watch }) {
         <a class="btn" href=${`/api/runs/${id}/export.csv`}>⬇ Export CSV</a>
       </div>
 
-      <${ProgressPanel} data=${data} live=${live} />
+      <${ProgressPanel}
+        data=${data}
+        live=${live}
+        approving=${approving}
+        onApprove=${saveRubric}
+        onReview=${jumpToRubric}
+      />
       ${meta.status === 'error' && html`<div class="error" style="margin-bottom:16px">Run failed: ${meta.error}</div>`}
-
-      <${Stats} data=${data} />
+      ${!reviewing && html`<${Stats} data=${data} />`}
 
       <div class="tabs" style="margin-top:20px">
         ${TABS.map((t, i) => html`<button class=${tab === i ? 'active' : ''} title=${`Key: ${i + 1}`} onClick=${() => setTab(i)}>${t.label}</button>`)}
@@ -824,7 +850,7 @@ function RunPage({ data, live, load, watch }) {
       </section>
 
       <section hidden=${tab !== 1}>
-        <div class="panel">
+        <div class="panel" ref=${rubricRef}>
           <div class="row">
             <h2 style="margin:0">Evaluation rubric</h2>
             <span class="spacer"></span>
@@ -845,7 +871,15 @@ function RunPage({ data, live, load, watch }) {
           </p>
           ${
             editing
-              ? html`<${RubricEditor} rubric=${editing} onChange=${setEditing} />`
+              ? html`<${RubricEditor} rubric=${editing} onChange=${setEditing} /> ${
+                    reviewing &&
+                    html`<div class="row" style="margin-top:16px">
+                      <span class="spacer"></span>
+                      <button class="primary" disabled=${approving} onClick=${saveRubric}>
+                        ${approving ? 'Starting…' : '✓ Approve & start evaluation'}
+                      </button>
+                    </div>`
+                  }`
               : data.rubric
                 ? html`<${RubricView} data=${data} rubric=${data.rubric} />`
                 : html`<div class="empty">Rubric is being generated…</div>`

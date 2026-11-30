@@ -381,6 +381,14 @@ tr.dq {
   background: var(--amber-soft);
   color: var(--amber);
 }
+.review-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: var(--amber-soft);
+  border-left: 4px solid var(--amber);
+}
 .badge.no,
 .badge.dq {
   background: var(--red-soft);
