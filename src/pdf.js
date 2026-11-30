@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { encodePng, toPixels } from './png.js';
 // @ts-expect-error the worker bundle ships without type declarations
 import * as pdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.mjs';
 
@@ -26,6 +27,8 @@ const LABELS = [
   { re: /^certification\b/i, section: 'questionnaire' },
 ];
 const HEADER_BAND = 50; // pt from the top of the page
+// A page with an image and less text than this is treated as scanned.
+const SCANNED_MAX_CHARS = 100;
 const BULLET_RE = /^\s*[•●▪■◦○◆◇►▶➢➤✓✔\-–—*·\uE000-\uF8FF]\s*/;
 
 /** @param {TextItem[]} items */
@@ -299,12 +302,11 @@ export async function pdfToText(filePath) {
   const join = (ps) => clean(ps.map((p) => p.text).join('\n\n'));
   const text = join(resumePages);
   let coverLetter = join(coverPages);
-  /** @param {string} s */
-  const norm = (s) => s.replace(/\W+/g, '').toLowerCase().slice(0, 600);
-  const coverLetterIsResume = Boolean(coverLetter) && norm(coverLetter) === norm(text);
+  const coverLetterIsResume = Boolean(coverLetter) && sameDocument(coverLetter, text);
   if (coverLetterIsResume) {
     coverLetter = '';
   }
+  const used = [...resumePages, ...(coverLetterIsResume ? [] : coverPages)];
   return {
     text,
     coverLetter,
@@ -314,5 +316,76 @@ export async function pdfToText(filePath) {
     coverLetterPages: coverPages.map((p) => p.n),
     segmentation,
     layout: layoutSignals(resumePages),
+    // Resume and cover-letter pages that are images with (almost) no text: candidates for OCR.
+    scannedPages: used.filter((p) => p.images > 0 && p.text.length < SCANNED_MAX_CHARS).map((p) => p.n),
+    pageTexts: Object.fromEntries(used.map((p) => [p.n, p.text])),
   };
+}
+
+/** @param {string} a @param {string} b */
+export function sameDocument(a, b) {
+  /** @param {string} s */
+  const norm = (s) => s.replace(/\W+/g, '').toLowerCase().slice(0, 600);
+  return norm(a) === norm(b);
+}
+
+/**
+ * Joins page texts in order, e.g. after some pages were replaced by OCR text.
+ * @param {Record<number, string>} pageTexts
+ * @param {number[]} pageNumbers
+ */
+export const joinPages = (pageTexts, pageNumbers) => clean(pageNumbers.map((n) => pageTexts[n] ?? '').join('\n\n'));
+
+/**
+ * Returns the largest image on each of the given pages as PNG, for OCR. Scanned pages are normally a single
+ * full-page image; pages without a decodable image are skipped.
+ * @param {string} filePath
+ * @param {number[]} pageNumbers
+ * @param {number} [maxSide] Longest side in pixels; larger images are scaled down.
+ * @returns {Promise<{ n: number, png: Buffer }[]>}
+ */
+export async function pageImages(filePath, pageNumbers, maxSide = 2000) {
+  const data = new Uint8Array(await readFile(filePath));
+  // Without OffscreenCanvas pdf.js hands back decoded pixel data instead of bitmaps.
+  const task = getDocument({ data, useSystemFonts: true, verbosity: 0, isOffscreenCanvasSupported: false });
+  const doc = await task.promise;
+  const out = [];
+  try {
+    for (const n of pageNumbers) {
+      const page = await doc.getPage(n);
+      const ops = await page.getOperatorList();
+      /** @type {any} */
+      let best = null;
+      for (let i = 0; i < ops.fnArray.length; i++) {
+        const fn = ops.fnArray[i];
+        if (fn !== OPS.paintImageXObject && fn !== OPS.paintInlineImageXObject) {
+          continue;
+        }
+        const arg = ops.argsArray[i][0];
+        const img = fn === OPS.paintInlineImageXObject ? arg : await pageObject(page, arg);
+        if (img?.data && (!best || img.width * img.height > best.width * best.height)) {
+          best = img;
+        }
+      }
+      const pixels = best && toPixels(best, maxSide);
+      if (pixels) {
+        out.push({ n, png: encodePng(pixels) });
+      }
+    }
+  } finally {
+    await task.destroy();
+  }
+  return out;
+}
+
+/** @param {import('pdfjs-dist').PDFPageProxy} page @param {string} name @returns {Promise<any>} */
+function pageObject(page, name) {
+  const objs = name.startsWith('g_') ? page.commonObjs : page.objs;
+  return new Promise((resolve) => {
+    try {
+      /** @type {any} */ (objs).get(name, resolve);
+    } catch {
+      resolve(null);
+    }
+  });
 }

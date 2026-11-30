@@ -33,7 +33,7 @@ const concurrency = Math.max(1, Number(args.concurrency) || 6);
 const dataDir = await mkdtemp(path.join(tmpdir(), 'resumesift-eval-'));
 await writeFile(path.join(dataDir, '.env'), '');
 process.env.DATA_DIR = dataDir;
-const { processFile, rerankShortlist } = await import('../src/pipeline.js');
+const { processFile, breakTies } = await import('../src/pipeline.js');
 const { rankCandidates } = await import('../src/score.js');
 const { pdfToText } = await import('../src/pdf.js');
 const { isConfigured, modelName } = await import('../src/azure.js');
@@ -115,9 +115,9 @@ for (let r = 1; r <= repeats; r++) {
     // Rank only the base candidates, as one pool; variants are compared to their base separately.
     const base = job.candidates.map((c) => /** @type {import('../src/types.js').Candidate} */ (results.get(c.id)));
     try {
-      await rerankShortlist(job.rubric, base);
+      await breakTies(job.rubric, base);
     } catch (err) {
-      console.error(`\n  rerank failed: ${err instanceof Error ? err.message : err}`);
+      console.error(`\n  tie-break failed: ${err instanceof Error ? err.message : err}`);
     }
     rankCandidates(base);
     process.stdout.write('\n');

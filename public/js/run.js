@@ -8,10 +8,15 @@ import {
   RecBadge,
   ReviewBadge,
   Histogram,
+  Dropzone,
   candName,
   isDone,
   fmtDate,
   candidateUrl,
+  verdictConflict,
+  uploadFiles,
+  usageLine,
+  REVIEW_LABEL,
 } from './common.js';
 import { useKeys, useRowCursor, focusInput, pageScroll } from './keys.js';
 
@@ -22,6 +27,8 @@ import { useKeys, useRowCursor, focusInput, pageScroll } from './keys.js';
 /** @typedef {import('../../src/types.js').Candidate} Candidate */
 /** @typedef {import('../../src/types.js').DoneCandidate} DoneCandidate */
 /** @typedef {import('../../src/types.js').Reviews} Reviews */
+/** @typedef {import('../../src/types.js').ReviewDecision} ReviewDecision */
+/** @typedef {import('../../src/types.js').Estimate} Estimate */
 /** @typedef {'running' | 'stopping' | 'cancelling' | 'starting' | 'stopped' | 'restart'} ToggleState */
 /** @typedef {'must_have' | 'nice_to_have' | 'dealbreakers'} RubricSection */
 
@@ -36,7 +43,7 @@ const STAGES = {
   rubric: 'Building rubric',
   review: 'Review rubric',
   analyze: 'Analyzing resumes',
-  rerank: 'Comparing top candidates',
+  rerank: 'Comparing close candidates',
   done: 'Complete',
   error: 'Failed',
   stopped: 'Paused',
@@ -134,10 +141,29 @@ function RunToggle({ state, onClick }) {
   </button>`;
 }
 
-/** @param {{ data: RunDetails, live: Progress | null, approving: boolean, onApprove: () => void, onReview: () => void }} props */
-function ProgressPanel({ data, live, approving, onApprove, onReview }) {
+/**
+ * One line describing an estimate, e.g. for the review banner or a confirmation.
+ * @param {Estimate} e
+ */
+function estimateLine(e) {
+  if (!e.calls) {
+    return 'No model calls needed: every result is already cached.';
+  }
+  const parts = [`${e.files} resume(s) to analyze`];
+  if (e.cached) {
+    parts.push(`${e.cached} already cached`);
+  }
+  if (e.ocrPages) {
+    parts.push(`${e.ocrPages} scanned page(s) to read with OCR`);
+  }
+  return `Estimated: about ${usageLine(e, e.cost)} (${parts.join(', ')}).`;
+}
+
+/** @param {{ data: RunDetails, live: Progress | null, approving: boolean, estimate: Estimate | null, onApprove: () => void, onReview: () => void }} props */
+function ProgressPanel({ data, live, approving, estimate, onApprove, onReview }) {
   const { meta, results } = data;
   let stage, count, pct, msg;
+  let busy = false;
   if (meta.status === 'review') {
     const ready = !!data.rubric;
     return html`<section class="panel review-banner">
@@ -150,6 +176,15 @@ function ProgressPanel({ data, live, approving, onApprove, onReview }) {
               : 'Generating the rubric…'
           }
         </div>
+        ${
+          estimate &&
+          html`<div
+            class="small muted"
+            title="Approximate: actual usage depends on the model's answers. Reasoning models also bill hidden reasoning tokens. Set prices in Settings to see a cost."
+          >
+            ${estimateLine(estimate)}
+          </div>`
+        }
       </div>
       <div class="spacer"></div>
       <button onClick=${onReview} disabled=${!ready}>Review rubric ↓</button>
@@ -178,10 +213,17 @@ function ProgressPanel({ data, live, approving, onApprove, onReview }) {
     count = `${p.done}/${p.total}${p.failed ? ` · ${p.failed} failed` : ''}`;
     pct = p.stage === 'done' ? 100 : (p.done / p.total) * (p.stage === 'rerank' ? 100 : 95);
     msg = p.message || '';
+    if (p.stage === 'rubric') {
+      busy = true;
+      count = '';
+      msg = msg || 'Generating the rubric from the job description…';
+    }
   }
   return html`<section class="panel">
     <div class="row"><b>${stage}</b><span class="spacer"></span><span class="muted">${count}</span></div>
-    <div class="progress" style="margin:10px 0"><i style=${{ width: `${pct}%` }}></i></div>
+    <div class=${busy ? 'progress indeterminate' : 'progress'} style="margin:10px 0">
+      <i style=${busy ? null : { width: `${pct}%` }}></i>
+    </div>
     <div class="small muted">${msg}</div>
   </section>`;
 }
@@ -239,8 +281,9 @@ const SORTERS = {
  * @param {Candidate[]} candidates
  * @param {Reviews} reviews
  * @param {Filters} f
+ * @param {Rubric | null} rubric
  */
-function filterCandidates(candidates, reviews, f) {
+function filterCandidates(candidates, reviews, f, rubric) {
   const q = f.q.trim().toLowerCase();
   return candidates.filter((c) => {
     if (!isDone(c)) {
@@ -255,7 +298,11 @@ function filterCandidates(candidates, reviews, f) {
     if (f.review && !f.review.split(',').includes(reviews[c.id]?.decision || 'none')) {
       return false;
     }
-    if (f.rec && REC_ORDER[c.evaluation.recommendation] > REC_ORDER[f.rec]) {
+    if (f.rec === 'conflict') {
+      if (!verdictConflict(rubric, c)) {
+        return false;
+      }
+    } else if (f.rec && REC_ORDER[c.evaluation.recommendation] > REC_ORDER[f.rec]) {
       return false;
     }
     if (q) {
@@ -311,6 +358,7 @@ function FilterBar({ filters, setFilters, searchRef }) {
       <option value="strong_yes">Strong yes</option>
       <option value="yes">Yes +</option>
       <option value="maybe">Maybe +</option>
+      <option value="conflict">⚑ High fit but rated No</option>
     </select>
     <select style="width:auto" value=${filters.review} onInput=${bind('review')}>
       <option value="">All reviews</option>
@@ -344,8 +392,8 @@ const FailedRow = ({ c }) =>
     </td>
   </tr>`;
 
-/** @param {{ c: DoneCandidate, review: import('../../src/types.js').Review | undefined, selected: boolean, current: boolean, onSelect: (id: string, on: boolean) => void }} props */
-function CandidateRow({ c, review, selected, current, onSelect }) {
+/** @param {{ c: DoneCandidate, conflict: string | null, review: import('../../src/types.js').Review | undefined, selected: boolean, current: boolean, onSelect: (id: string, on: boolean) => void }} props */
+function CandidateRow({ c, conflict, review, selected, current, onSelect }) {
   const p = c.profile;
   const role = [p.current_role, p.current_company].filter(Boolean).join(' @ ') || p.headline;
   const meta = [role, p.location, p.total_years_experience ? `${p.total_years_experience}y exp` : '']
@@ -367,7 +415,14 @@ function CandidateRow({ c, review, selected, current, onSelect }) {
       />
     </td>
     <td class="nowrap">
-      <b>${c.rank}</b>${c.llmRank && html` <span title="Refined by side-by-side comparison" class="small">★</span>`}
+      <b>${c.rank}</b>${
+        (c.tieBreak || c.llmRank) &&
+        html` <span
+          title=${c.tieBreak ? `Close score: order set by side-by-side comparison. ${c.tieBreak.rationale}` : 'Refined by side-by-side comparison'}
+          class="small"
+          >★</span
+        >`
+      }
     </td>
     <td class="cand-cell">
       <a href=${candidateUrl(id, c.id)}><b>${candName(c)}</b></a>
@@ -384,7 +439,7 @@ function CandidateRow({ c, review, selected, current, onSelect }) {
       ><span class="muted">/${c.mustTotal}</span
       >${c.mustPartial > 0 && html`<div class="small muted">+${c.mustPartial} partial</div>`}
     </td>
-    <td><${RecBadge} c=${c} /></td>
+    <td><${RecBadge} c=${c} />${conflict && html` <span class="conflict-flag" title=${conflict}>⚑</span>`}</td>
     <td class="review-cell">
       ${review?.decision ? html`<${ReviewBadge} review=${review} />` : html`<span class="small muted">—</span>`}
       ${review?.notes?.trim() && html`<div class="small clamp-2" title=${review.notes}>📝 ${review.notes}</div>`}
@@ -394,9 +449,10 @@ function CandidateRow({ c, review, selected, current, onSelect }) {
 
 /**
  * @param {{ data: RunDetails, rows: Candidate[], sort: { key: string, asc: boolean }, onSort: (key: string) => void,
- *   selected: Set<string>, onSelect: (id: string, on: boolean) => void, cur: string | null }} props
+ *   selected: Set<string>, onSelect: (id: string, on: boolean) => void, onSelectAll: (on: boolean) => void,
+ *   cur: string | null }} props
  */
-function CandidateTable({ data, rows, sort, onSort, selected, onSelect, cur }) {
+function CandidateTable({ data, rows, sort, onSort, selected, onSelect, onSelectAll, cur }) {
   if (!rows.length) {
     return html`<div class="empty">
       ${data.results.candidates.length ? 'No candidates match the filters.' : 'Results will appear here as resumes are analyzed.'}
@@ -408,11 +464,21 @@ function CandidateTable({ data, rows, sort, onSort, selected, onSelect, cur }) {
       ${label}
     </th>`;
   const w = data.meta.presentationWeight ?? 0;
+  const done = rows.filter(isDone);
+  const allSelected = done.length > 0 && done.every((c) => selected.has(c.id));
+  const margin = data.meta.tieMargin;
   return html`
     <table class="cand-table">
       <thead>
         <tr>
-          <th></th>
+          <th>
+            <input
+              type="checkbox"
+              title="Select all shown"
+              checked=${allSelected}
+              onChange=${(/** @type {Event} */ e) => onSelectAll(/** @type {HTMLInputElement} */ (e.currentTarget).checked)}
+            />
+          </th>
           ${th('rank', '#')}${th('name', 'Candidate')}${th('score', 'Score')}${th('must', 'Must-haves')}
           <th>AI verdict</th>
           ${th('review', 'Your review')}
@@ -424,6 +490,7 @@ function CandidateTable({ data, rows, sort, onSort, selected, onSelect, cur }) {
             ? html`<${CandidateRow}
                 key=${c.id}
                 c=${c}
+                conflict=${verdictConflict(data.rubric, c)}
                 review=${data.reviews[c.id]}
                 selected=${selected.has(c.id)}
                 current=${cur === c.id}
@@ -435,10 +502,96 @@ function CandidateTable({ data, rows, sort, onSort, selected, onSelect, cur }) {
     </table>
     <div class="small muted" style="margin-top:8px">
       ${rows.length} candidate(s) shown · Score = ${Math.round((1 - w) * 100)}% job fit + ${Math.round(w * 100)}%
-      presentation · ★ = order refined by side-by-side comparison of the top ${data.meta.rerankTop ?? 15} qualified
-      candidates not rated No
+      presentation ·${' '}
+      ${
+        margin == null
+          ? '★ = order refined by side-by-side comparison of the top qualified candidates not rated No'
+          : `★ = candidates within ${margin} points of each other, ordered by side-by-side comparison`
+      }${' '}
+      · ⚑ = high fit score but rated No
     </div>
   `;
+}
+
+/**
+ * Applies a review decision to the selected candidates.
+ * @param {{ count: number, busy: boolean, canCompare: boolean, onDecide: (d: ReviewDecision | null) => void, onCompare: () => void, onClear: () => void }} props
+ */
+function BulkBar({ count, busy, canCompare, onDecide, onCompare, onClear }) {
+  return html`<div class="bulk-bar">
+    <b>${count} selected</b>
+    <span class="muted small">Mark as</span>
+    ${Object.entries(REVIEW_LABEL).map(
+      ([k, label]) =>
+        html`<button
+          type="button"
+          class="review-${k}"
+          disabled=${busy}
+          title=${`Key: ${k[0]}`}
+          onClick=${() => onDecide(/** @type {ReviewDecision} */ (k))}
+        >
+          ${label}
+        </button>`,
+    )}
+    <button type="button" disabled=${busy} onClick=${() => onDecide(null)}>Clear decision</button>
+    <span class="spacer"></span>
+    <button
+      class="primary"
+      disabled=${!canCompare}
+      title=${canCompare ? 'Key: c' : `Select 2-${MAX_COMPARE} candidates to compare`}
+      onClick=${onCompare}
+    >
+      Compare (${count})
+    </button>
+    <button type="button" onClick=${onClear}>Deselect</button>
+  </div>`;
+}
+
+/**
+ * Adds resumes to a finished or paused run, by upload or by scanning its folder.
+ * @param {{ folder: string, onDone: (msg: string) => void, onCancel: () => void }} props
+ */
+function AddResumes({ folder, onDone, onCancel }) {
+  const [files, setFiles] = useState(/** @type {File[]} */ ([]));
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  /** @param {boolean} upload */
+  async function add(upload) {
+    setBusy(true);
+    try {
+      const uploadId = upload ? await uploadFiles(files, setStatus) : undefined;
+      setStatus('Adding…');
+      const { added, duplicates } = await api(`/api/runs/${id}/files`, {
+        method: 'POST',
+        body: JSON.stringify({ uploadId }),
+      });
+      const dup = duplicates ? ` ${duplicates} duplicate(s) of resumes already in this analysis were skipped.` : '';
+      onDone(added ? `Added ${added} resume(s).${dup}` : `No new resumes found.${dup}`);
+    } catch (err) {
+      setStatus(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return html`<section class="panel">
+    <div class="row">
+      <h2 style="margin:0">Add resumes</h2>
+      <span class="spacer"></span>
+      <button type="button" onClick=${onCancel}>Close</button>
+    </div>
+    <p class="small muted">
+      New resumes are scored with the current rubric; existing results are kept. Resumes already in this analysis are
+      skipped.
+    </p>
+    <${Dropzone} onFiles=${setFiles} count=${files.length} />
+    <div class="row" style="margin-top:12px">
+      <button class="primary" disabled=${busy || !files.length} onClick=${() => add(true)}>Upload & analyze</button>
+      <button disabled=${busy} title=${folder} onClick=${() => add(false)}>Check the folder for new PDFs</button>
+      <span class="small muted">${status}</span>
+    </div>
+  </section>`;
 }
 
 // ---------- Rubric ----------
@@ -585,11 +738,15 @@ function RunPage({ data, live, load, watch }) {
   const [sort, setSort] = useState({ key: 'rank', asc: true });
   const [selected, setSelected] = useState(/** @type {Set<string>} */ (new Set()));
   const [editing, setEditing] = useState(/** @type {Rubric | null} */ (null));
+  const [estimate, setEstimate] = useState(/** @type {Estimate | null} */ (null));
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
   const searchRef = useRef(/** @type {HTMLInputElement | null} */ (null));
   const rubricRef = useRef(/** @type {HTMLDivElement | null} */ (null));
 
   const rows = useMemo(() => {
-    const out = filterCandidates(data.results.candidates, data.reviews, filters);
+    const out = filterCandidates(data.results.candidates, data.reviews, filters, data.rubric);
     const f = SORTERS[sort.key];
     /** @param {Candidate} c */
     const key = (c) => (isDone(c) ? f(c, data.reviews) : 1e9);
@@ -612,6 +769,12 @@ function RunPage({ data, live, load, watch }) {
       setEditing(structuredClone(data.rubric));
     }
   }, [reviewing, !!data.rubric]);
+  // Show what the evaluation will cost before it is approved.
+  useEffect(() => {
+    if (reviewing && data.rubric) {
+      api(`/api/runs/${id}/estimate`, { method: 'POST' }).then(setEstimate, () => setEstimate(null));
+    }
+  }, [reviewing, !!data.rubric, meta.total]);
   // Keep a pending transition until the server confirms it.
   useEffect(() => {
     if ((pending === 'stopping' || pending === 'cancelling') && !running) {
@@ -671,15 +834,66 @@ function RunPage({ data, live, load, watch }) {
   /** @param {string} cid @param {boolean} on */
   function onSelect(cid, on) {
     const next = new Set(selected);
-    if (on && next.size >= MAX_COMPARE) {
-      alert(`You can compare up to ${MAX_COMPARE} candidates.`);
-      setSelected(new Set(selected)); // re-render to uncheck the box
-      return;
-    }
     on ? next.add(cid) : next.delete(cid);
     setSelected(next);
   }
-  const compare = () => selected.size >= 2 && (location.href = `/compare?run=${id}&ids=${[...selected].join(',')}`);
+  /** @param {boolean} on */
+  function onSelectAll(on) {
+    const next = new Set(selected);
+    for (const c of rows.filter(isDone)) {
+      on ? next.add(c.id) : next.delete(c.id);
+    }
+    setSelected(next);
+  }
+  const canCompare = selected.size >= 2 && selected.size <= MAX_COMPARE;
+  function compare() {
+    if (selected.size > MAX_COMPARE) {
+      alert(`You can compare up to ${MAX_COMPARE} candidates.`);
+    } else if (canCompare) {
+      location.href = `/compare?run=${id}&ids=${[...selected].join(',')}`;
+    }
+  }
+
+  /**
+   * Sets a review decision on the given candidates.
+   * @param {string[]} ids
+   * @param {ReviewDecision | null} decision
+   */
+  async function decide(ids, decision) {
+    if (!ids.length) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      await api(`/api/runs/${id}/reviews`, { method: 'PUT', body: JSON.stringify({ ids, decision }) });
+      await load();
+    } catch (err) {
+      alert(errorMessage(err));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+  /** @param {ReviewDecision} d */
+  function decideKey(d) {
+    if (selected.size) {
+      return decide([...selected], d);
+    }
+    const cid = onRanking && cursor.current();
+    if (cid) {
+      // Like the candidate page: pressing the current decision again clears it.
+      decide([cid], data.reviews[cid]?.decision === d ? null : d);
+    }
+  }
+
+  /** @param {string} msg */
+  async function onAdded(msg) {
+    setAdding(false);
+    setNotice(msg);
+    const d = await load();
+    if (d.meta.status === 'running') {
+      watch();
+    }
+  }
 
   function jumpToRubric() {
     setTab(1);
@@ -725,9 +939,13 @@ function RunPage({ data, live, load, watch }) {
       return;
     }
     const paused = meta.status === 'stopped';
+    /** @type {Estimate | null} */
+    const est = paused
+      ? null
+      : await api(`/api/runs/${id}/estimate`, { method: 'POST', body: JSON.stringify({ rubric }) }).catch(() => null);
     const msg = paused
       ? 'Save the updated rubric? The run stays paused; Restart will re-evaluate every candidate from the beginning (profiles are reused).'
-      : 'Re-score all candidates with the updated rubric? This re-runs the evaluation step (profiles are reused).';
+      : `Re-score all candidates with the updated rubric? This re-runs the evaluation step (profiles are reused).${est ? `\n\n${estimateLine(est)}` : ''}`;
     if (!confirm(msg)) {
       return;
     }
@@ -770,8 +988,11 @@ function RunPage({ data, live, load, watch }) {
       run: withRow((cid) => (location.href = candidateUrl(id, cid))),
     },
     { keys: 'o', desc: 'open candidate', run: withRow((cid) => (location.href = candidateUrl(id, cid))) },
-    { keys: 'x', desc: 'select for compare', hint: true, run: withRow((cid) => onSelect(cid, !selected.has(cid))) },
+    { keys: 'x', desc: 'select candidate', hint: true, run: withRow((cid) => onSelect(cid, !selected.has(cid))) },
     { keys: 'c', desc: 'compare selected', hint: true, run: compare },
+    { keys: 'y', desc: 'mark Yes (selected or current)', run: () => decideKey('yes') },
+    { keys: 'm', desc: 'mark Maybe (selected or current)', run: () => decideKey('maybe') },
+    { keys: 'n', desc: 'mark No (selected or current)', run: () => decideKey('no') },
     { keys: '/', desc: 'search', hint: true, run: () => (setTab(0), setTimeout(() => focusInput(searchRef.current))) },
     { keys: '1', desc: 'Ranking tab', run: () => setTab(0) },
     { keys: '2', desc: 'Rubric tab', run: () => setTab(1) },
@@ -798,9 +1019,29 @@ function RunPage({ data, live, load, watch }) {
             ${meta.title && meta.name ? `${meta.title} · ` : ''}${fmtDate(meta.createdAt)} · ${meta.total} resumes ·
             model: ${meta.model}
           </div>
+          ${
+            meta.usage?.calls
+              ? html`<div
+                  class="muted small"
+                  title="Tokens used by this analysis so far. Cached results cost nothing. Set prices in Settings to see a cost."
+                >
+                  Used: ${usageLine(meta.usage, data.usageCost)}
+                </div>`
+              : null
+          }
         </div>
         <div class="spacer"></div>
         <${RunToggle} state=${toggle} onClick=${onToggle} />
+        ${
+          (meta.status === 'done' || meta.status === 'error' || meta.status === 'stopped') &&
+          html`<button
+            disabled=${!!pending}
+            title="Add more resumes to this analysis"
+            onClick=${() => setAdding(!adding)}
+          >
+            + Add resumes
+          </button>`
+        }
         ${
           (running || reviewing || meta.status === 'stopped') &&
           html`<button
@@ -819,9 +1060,17 @@ function RunPage({ data, live, load, watch }) {
         data=${data}
         live=${live}
         approving=${approving}
+        estimate=${estimate}
         onApprove=${saveRubric}
         onReview=${jumpToRubric}
       />
+      ${adding && html`<${AddResumes} folder=${meta.folder} onDone=${onAdded} onCancel=${() => setAdding(false)} />`}
+      ${
+        notice &&
+        html`<div class="success row" style="margin-bottom:16px">
+          ${notice}<span class="spacer"></span><button type="button" onClick=${() => setNotice('')}>✕</button>
+        </div>`
+      }
       ${meta.status === 'error' && html`<div class="error" style="margin-bottom:16px">Run failed: ${meta.error}</div>`}
       ${!reviewing && html`<${Stats} data=${data} />`}
 
@@ -834,9 +1083,18 @@ function RunPage({ data, live, load, watch }) {
           <div class="row" style="margin-bottom:12px">
             <${FilterBar} filters=${filters} setFilters=${setFilters} searchRef=${searchRef} />
             <span class="muted small">${rows.length} of ${data.results.candidates.length} candidates</span>
-            <span class="spacer"></span>
-            <button class="primary" disabled=${selected.size < 2} onClick=${compare}>Compare (${selected.size})</button>
           </div>
+          ${
+            selected.size > 0 &&
+            html`<${BulkBar}
+              count=${selected.size}
+              busy=${bulkBusy}
+              canCompare=${canCompare}
+              onDecide=${(/** @type {ReviewDecision | null} */ d) => decide([...selected], d)}
+              onCompare=${compare}
+              onClear=${() => setSelected(new Set())}
+            />`
+          }
           <${CandidateTable}
             data=${data}
             rows=${rows}
@@ -844,6 +1102,7 @@ function RunPage({ data, live, load, watch }) {
             onSort=${onSort}
             selected=${selected}
             onSelect=${onSelect}
+            onSelectAll=${onSelectAll}
             cur=${cursor.current()}
           />
         </div>

@@ -44,10 +44,11 @@ const ADVANCED = [
     hint: 'How many resumes are analyzed at the same time (1-64). Lower it if you hit rate limits.',
   },
   {
-    name: 'rerankTop',
-    label: 'Shortlist size',
+    name: 'tieMargin',
+    label: 'Tie margin',
     type: 'number',
-    hint: 'How many top candidates are compared side by side to refine their order (0-50).',
+    step: '0.5',
+    hint: 'Candidates whose scores are within this many points (0-10) are compared side by side by the AI to order them. Candidates rated No or disqualified are never moved.',
   },
   {
     name: 'presentationWeight',
@@ -56,10 +57,25 @@ const ADVANCED = [
     step: '0.01',
     hint: 'Share of the score that comes from resume presentation (0-1).',
   },
+  {
+    name: 'priceInput',
+    label: 'Input price per 1M tokens',
+    type: 'number',
+    step: 'any',
+    placeholder: 'e.g. 2.50',
+    hint: "Optional, in your billing currency. Used for cost estimates; see your deployment's pricing in Azure.",
+  },
+  {
+    name: 'priceOutput',
+    label: 'Output price per 1M tokens',
+    type: 'number',
+    step: 'any',
+    placeholder: 'e.g. 10.00',
+  },
 ];
 
 // Settings that change the results of a run, as opposed to connection details or speed.
-const SCORING = ['deployment', 'rerankTop', 'presentationWeight'];
+const SCORING = ['deployment', 'tieMargin', 'presentationWeight'];
 
 function App() {
   const [saved, setSaved] = useState(/** @type {Settings | null} */ (null));
@@ -181,7 +197,7 @@ function App() {
           ${
             !SETUP &&
             html`<div class=${scoringChanged ? 'notice' : 'small muted'}>
-              Changes apply to new analyses only. Existing analyses keep the deployment, shortlist size and presentation
+              Changes apply to new analyses only. Existing analyses keep the deployment, tie margin and presentation
               weight they were created with.
             </div>`
           }

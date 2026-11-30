@@ -119,7 +119,11 @@ function onKeyDown(ev) {
  * @param {KeyBinding[]} list
  */
 export function useKeys(list) {
-  bindings = [...list, { keys: 'gs', desc: 'open settings', run: () => (location.href = '/settings') }];
+  bindings = [
+    ...list,
+    { keys: 'gs', desc: 'open settings', run: () => (location.href = '/settings') },
+    { keys: 'gh', desc: 'open how it works', run: () => (location.href = '/how-it-works') },
+  ];
   useEffect(() => {
     if (!root) {
       root = document.createElement('div');

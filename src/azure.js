@@ -2,8 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { AzureOpenAI } from 'openai';
 import { DEFAULT_API_VERSION } from './settings.js';
 
-// Carries the current run's AbortSignal and model down to every LLM call without threading them through each task.
-/** @type {AsyncLocalStorage<{ signal?: AbortSignal, model?: string }>} */
+// Carries the current run's AbortSignal, model and token usage down to every LLM call without threading them
+// through each task.
+/** @type {AsyncLocalStorage<{ signal?: AbortSignal, model?: string, usage?: import('./types.js').Usage }>} */
 export const llmContext = new AsyncLocalStorage();
 
 /** @type {AzureOpenAI | undefined} */
@@ -64,13 +65,15 @@ function sleep(ms, signal) {
 
 /**
  * Calls the chat model with a strict JSON schema and returns the parsed result. Retries rate limits and
- * server errors with backoff, and aborts with the current run (see llmContext).
- * @param {{ system: string, user: string, schemaName: string, schema: Record<string, unknown>, temperature?: number }} opts
+ * server errors with backoff, and aborts with the current run (see llmContext). `user` may be a list of
+ * content parts, e.g. to send images.
+ * @param {{ system: string, user: string | any[], schemaName: string, schema: Record<string, unknown>, temperature?: number }} opts
  * @returns {Promise<any>}
  */
 export async function completeJSON({ system, user, schemaName, schema, temperature }) {
   const c = getClient();
-  const signal = llmContext.getStore()?.signal;
+  const store = llmContext.getStore();
+  const signal = store?.signal;
   let lastErr;
   let sendTemperature = temperature !== undefined;
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -90,6 +93,11 @@ export async function completeJSON({ system, user, schemaName, schema, temperatu
         },
         { signal },
       );
+      if (store?.usage && res.usage) {
+        store.usage.calls++;
+        store.usage.inputTokens += res.usage.prompt_tokens || 0;
+        store.usage.outputTokens += res.usage.completion_tokens || 0;
+      }
       const content = res.choices[0]?.message?.content;
       if (!content) {
         throw new Error('Empty response from model');

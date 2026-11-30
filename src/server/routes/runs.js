@@ -17,6 +17,9 @@ import {
   startRun,
   rescoreRun,
   approveRubric,
+  addResumes,
+  estimateRun,
+  tokenCost,
   stopRun,
   resumeRun,
   isActive,
@@ -49,6 +52,26 @@ const isRubric = (r) =>
 
 // Serializes review read-modify-write so concurrent saves don't clobber each other.
 let reviewLock = Promise.resolve();
+
+/**
+ * @template T
+ * @param {string} id
+ * @param {(reviews: import('../../types.js').Reviews) => T} change Mutates the reviews; they are saved afterwards.
+ * @returns {Promise<T>}
+ */
+function updateReviews(id, change) {
+  const task = reviewLock.then(async () => {
+    const reviews = await getReviews(id);
+    const out = change(reviews);
+    await saveReviews(id, reviews);
+    return out;
+  });
+  reviewLock = task.then(
+    () => {},
+    () => {},
+  );
+  return task;
+}
 
 export const runs = new Hono()
   .get('/', async (c) => {
@@ -83,7 +106,8 @@ export const runs = new Hono()
     const id = c.req.param('id');
     const meta = await requireRun(id);
     const [rubric, results, reviews] = await Promise.all([getRubric(id), getResults(id), getReviews(id)]);
-    return c.json({ meta, rubric, results, reviews, progress: getProgress(id) });
+    const usageCost = meta.usage ? tokenCost(meta.usage.inputTokens, meta.usage.outputTokens) : null;
+    return c.json({ meta, rubric, results, reviews, progress: getProgress(id), usageCost });
   })
 
   .delete('/:id', async (c) => {
@@ -105,21 +129,41 @@ export const runs = new Hono()
     if (typeof notes !== 'string' || notes.length > MAX_NOTES) {
       fail(400, 'Invalid notes');
     }
-    const task = reviewLock.then(async () => {
-      const reviews = await getReviews(id);
+    const review = await updateReviews(id, (reviews) => {
       if (!decision && !notes.trim()) {
         delete reviews[cid];
       } else {
         reviews[cid] = { decision, notes, updatedAt: new Date().toISOString() };
       }
-      await saveReviews(id, reviews);
       return reviews[cid] || null;
     });
-    reviewLock = task.then(
-      () => {},
-      () => {},
-    );
-    return c.json({ review: await task });
+    return c.json({ review });
+  })
+
+  // Sets the same decision on several candidates, keeping their notes. A null decision clears it.
+  .put('/:id/reviews', async (c) => {
+    const id = c.req.param('id');
+    await requireRun(id);
+    const { ids, decision = null } = await jsonBody(c);
+    if (!Array.isArray(ids) || !ids.length || ids.some((x) => typeof x !== 'string')) {
+      fail(400, 'Invalid candidate ids');
+    }
+    if (decision !== null && !DECISIONS.includes(decision)) {
+      fail(400, 'Invalid decision');
+    }
+    const reviews = await updateReviews(id, (reviews) => {
+      const updatedAt = new Date().toISOString();
+      for (const cid of ids) {
+        const notes = reviews[cid]?.notes || '';
+        if (!decision && !notes.trim()) {
+          delete reviews[cid];
+        } else {
+          reviews[cid] = { decision, notes, updatedAt };
+        }
+      }
+      return reviews;
+    });
+    return c.json({ reviews });
   })
 
   .get('/:id/events', (c) => {
@@ -158,6 +202,26 @@ export const runs = new Hono()
       fail(400, 'Invalid rubric');
     }
     return c.json(await orFail(() => approveRubric(c.req.param('id'), rubric)));
+  })
+
+  // Body: optional rubric to estimate a re-score with; defaults to the saved rubric.
+  .post('/:id/estimate', async (c) => {
+    const id = c.req.param('id');
+    await requireRun(id);
+    const { rubric = null } = await jsonBody(c);
+    if (rubric && !isRubric(rubric)) {
+      fail(400, 'Invalid rubric');
+    }
+    return c.json(await orFail(() => estimateRun(id, rubric)));
+  })
+
+  // Body: { uploadId } to add uploaded PDFs; without it, the run's folder is scanned for new PDFs.
+  .post('/:id/files', async (c) => {
+    const id = c.req.param('id');
+    await requireRun(id);
+    const { uploadId } = await jsonBody(c);
+    const dir = uploadId ? path.join(UPLOADS_DIR, safeId(uploadId, 'upload id')) : undefined;
+    return c.json(await orFail(() => addResumes(id, dir)));
   })
 
   .get('/:id/pdf/:cid', async (c) => {

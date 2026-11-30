@@ -28,9 +28,13 @@ AZURE_OPENAI_API_VERSION=2024-10-21
 # Optional
 PORT=3000
 CONCURRENCY=8
-RERANK_TOP=15
+# Candidates whose scores are within this many points are compared side by side to break the tie (0-10)
+TIE_MARGIN=3
 # Share of the final score that comes from resume presentation (0-1)
 PRESENTATION_WEIGHT=0.15
+# Optional prices per 1M tokens for cost estimates, in your billing currency
+PRICE_INPUT_PER_1M=
+PRICE_OUTPUT_PER_1M=
 `;
 
 /** @param {string} text */

@@ -1,8 +1,7 @@
 import { isEnvLocked, updateEnvFile } from './env.js';
-import { DEFAULT_PRESENTATION_WEIGHT } from './score.js';
+import { DEFAULT_PRESENTATION_WEIGHT, DEFAULT_TIE_MARGIN } from './score.js';
 
-export { DEFAULT_PRESENTATION_WEIGHT };
-export const DEFAULT_RERANK_TOP = 15;
+export { DEFAULT_PRESENTATION_WEIGHT, DEFAULT_TIE_MARGIN };
 export const DEFAULT_CONCURRENCY = 8;
 export const DEFAULT_API_VERSION = '2024-10-21';
 
@@ -14,8 +13,13 @@ function num(raw, fallback, min, max) {
 
 // Read on every use so changes from the settings page apply without a restart.
 export const presentationWeight = () => num(process.env.PRESENTATION_WEIGHT, DEFAULT_PRESENTATION_WEIGHT, 0, 1);
-export const rerankTop = () => Math.round(num(process.env.RERANK_TOP, DEFAULT_RERANK_TOP, 0, 50));
+export const tieMargin = () => num(process.env.TIE_MARGIN, DEFAULT_TIE_MARGIN, 0, 10);
 export const concurrency = () => Math.round(num(process.env.CONCURRENCY, DEFAULT_CONCURRENCY, 1, 64));
+/** @returns {{ input: number | null, output: number | null }} Price per 1M tokens, null when not set. */
+export const prices = () => ({
+  input: process.env.PRICE_INPUT_PER_1M ? num(process.env.PRICE_INPUT_PER_1M, 0, 0, 1e6) : null,
+  output: process.env.PRICE_OUTPUT_PER_1M ? num(process.env.PRICE_OUTPUT_PER_1M, 0, 0, 1e6) : null,
+});
 
 /**
  * @typedef {object} SettingDef
@@ -34,7 +38,7 @@ export const SETTINGS = {
   deployment: { env: 'AZURE_OPENAI_DEPLOYMENT', type: 'text', required: true },
   apiVersion: { env: 'AZURE_OPENAI_API_VERSION', type: 'text', default: DEFAULT_API_VERSION },
   concurrency: { env: 'CONCURRENCY', type: 'int', min: 1, max: 64, default: String(DEFAULT_CONCURRENCY) },
-  rerankTop: { env: 'RERANK_TOP', type: 'int', min: 0, max: 50, default: String(DEFAULT_RERANK_TOP) },
+  tieMargin: { env: 'TIE_MARGIN', type: 'number', min: 0, max: 10, default: String(DEFAULT_TIE_MARGIN) },
   presentationWeight: {
     env: 'PRESENTATION_WEIGHT',
     type: 'number',
@@ -42,6 +46,8 @@ export const SETTINGS = {
     max: 1,
     default: String(DEFAULT_PRESENTATION_WEIGHT),
   },
+  priceInput: { env: 'PRICE_INPUT_PER_1M', type: 'number', min: 0, max: 1e6 },
+  priceOutput: { env: 'PRICE_OUTPUT_PER_1M', type: 'number', min: 0, max: 1e6 },
 };
 
 /**
@@ -91,8 +97,9 @@ export function validateSettings(input) {
       if (def.required) {
         throw new Error(`${name} is required`);
       }
-      if (def.default) {
-        out[def.env] = def.default;
+      // Optional settings without a default (e.g. prices) can be cleared.
+      if (!isEnvLocked(def.env)) {
+        out[def.env] = def.default || '';
       }
       continue;
     }

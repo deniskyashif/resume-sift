@@ -27,7 +27,7 @@ This document covers how the system is built and how data moves through it. For 
 ┌──▼─────────┐ ┌──▼───────────────┐ ┌─▼──────────────┐ ┌──▼────────────────┐
 │ src/pdf.js │ │ src/llm-tasks.js │ │ src/score.js   │ │ src/store.js      │
 │ pdfjs text,│ │ prompts for the  │ │ deterministic  │ │ JSON files: runs/,│
-│ segments,  │ │ 5 LLM tasks      │ │ scoring and    │ │ cache/, uploads/; │
+│ segments,  │ │ 6 LLM tasks      │ │ scoring and    │ │ cache/, uploads/; │
 │ layout     │ │      │           │ │ ranking        │ │ content-hash cache│
 └────────────┘ │ ┌────▼─────────┐ │ └────────────────┘ └───────────────────┘
                │ │ src/azure.js │ │
@@ -58,12 +58,13 @@ This document covers how the system is built and how data moves through it. For 
 | `src/server/routes/static.js`  | UI files from `public/` (or embedded assets in compiled builds), file streaming                                                                                       |
 | `src/server/http.js`, `csv.js` | Request helpers (`fail`, `safeId`, JSON body parsing) and CSV export                                                                                                  |
 | `src/types.js`                 | JSDoc type definitions shared by server and UI                                                                                                                        |
-| `src/pipeline.js`              | Run lifecycle, concurrency pool, per-file processing, rerank, progress events                                                                                         |
-| `src/pdf.js`                   | PDF text extraction (pdfjs), attachment segmentation, layout signal measurement                                                                                       |
-| `src/llm-tasks.js`             | System prompts and inputs for: rubric, profile, evaluation, presentation, rerank                                                                                      |
+| `src/pipeline.js`              | Run lifecycle, concurrency pool, per-file processing, OCR, tie-breaks, adding resumes, cost estimates, progress events                                                |
+| `src/pdf.js`                   | PDF text extraction (pdfjs), attachment segmentation, layout signal measurement, scanned-page detection and page images                                               |
+| `src/png.js`                   | Minimal PNG encoder for page images sent to OCR                                                                                                                       |
+| `src/llm-tasks.js`             | System prompts and inputs for: rubric, profile, evaluation, presentation, tie-break, OCR                                                                              |
 | `src/schemas.js`               | Strict JSON schemas for each LLM output                                                                                                                               |
-| `src/azure.js`                 | Azure OpenAI client, `completeJSON` with retry/backoff and temperature fallback                                                                                       |
-| `src/score.js`                 | `computeScore` (fit + presentation blend, dealbreakers), `rankCandidates`                                                                                             |
+| `src/azure.js`                 | Azure OpenAI client, `completeJSON` with retry/backoff, temperature fallback and token usage tracking                                                                 |
+| `src/score.js`                 | `computeScore` (fit + presentation blend, dealbreakers), `tieGroups`, `rankCandidates`                                                                                |
 | `src/store.js`                 | Atomic JSON read/write, run storage, `cached()` helper, `sha()`                                                                                                       |
 | `src/env.js`                   | Data directory resolution, `.env` creation/loading/updating, compiled-build detection                                                                                 |
 | `src/settings.js`              | Settings read live from the environment, validation and saving for the settings page                                                                                  |
@@ -79,15 +80,18 @@ Data is stored under the project root when running from source, or next to the e
 
 ```
 runs/<runId>/
-  meta.json       id, name, title, jobPrompt, folder, model, status ('running' | 'review' | 'done' | 'stopped' | 'cancelled' | 'error'), interrupted, total, error, timestamps
+  meta.json       id, name, title, jobPrompt, folder, model, presentationWeight, tieMargin, status ('running' | 'review' | 'done' | 'stopped' | 'cancelled' | 'error'),
+                  interrupted, total, files, usage { calls, inputTokens, outputTokens }, error, timestamps
   rubric.json     { title, summary, must_have[], nice_to_have[], dealbreakers[] }
   results.json    { candidates: Candidate[], partial: boolean }
   reviews.json    { [candidateId]: { decision: 'yes' | 'no' | 'maybe' | null, notes, updatedAt } }
 cache/
-  text-v2/<hash>.json        pdfToText output (text, coverLetter, segmentation, layout)
+  text-v3/<hash>.json        pdfToText output (text, coverLetter, segmentation, layout, scannedPages, pageTexts)
+  ocr/<hash>.json            transcriptions of scanned pages
   profile/<hash>.json        extracted profile
   eval/<hash>.json           rubric evaluation
   presentation/<hash>.json   presentation assessment
+  tiebreak/<hash>.json       order of one group of candidates with close scores
 uploads/<uploadId>/*.pdf     files uploaded through the UI
 ```
 
@@ -100,24 +104,26 @@ id                 sha of the PDF bytes (stable across runs)
 file, path         original file name and absolute path
 status             'done' | 'error'   (+ error message, attempts)
 rubricKey          sha of the rubric used to score it (resume skips done files with a matching key)
-pages, resumePages, coverLetterPages, segmentation, coverLetterIsResume, layout
+pages, resumePages, coverLetterPages, segmentation, coverLetterIsResume, layout, ocrPages
 profile            from extractProfile
 evaluation         from evaluateCandidate (incl. `brief`: one-line "8y backend; Go/K8s; …" note, exported to CSV)
 presentation       from assessPresentation
 score, fitScore, presentationScore, mustMet/Total, niceMet/Total,
 disqualified, triggeredDealbreakers                    from computeScore
-llmRank, rerankRationale                               from rerankTop (shortlist only)
-rank                                                   from rankCandidates
+tieBreak { group, anchor, position, size, margin, rationale }   from breakTies (close scores only)
+rank, scoreRank                                        from rankCandidates (scoreRank = rank by score alone)
 ```
 
 ### Cache keys
 
-| Cache                  | Key                                                                                 | Invalidated by                                                                               |
-| ---------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `text-v{TEXT_VERSION}` | sha(PDF bytes)                                                                      | new PDF, or bumping `TEXT_VERSION`                                                           |
-| `profile`              | sha(resumeText, model)                                                              | resume text or model change                                                                  |
-| `eval`                 | sha(resumeText, coverLetter, sha(rubric), hiring guidelines, `EVAL_VERSION`, model) | resume/cover-letter change, rubric/guidelines edit, prompt/schema version bump, model change |
-| `presentation`         | sha(resumeText, coverLetter, `PRESENTATION_VERSION`, model)                         | prompt version bump, model change                                                            |
+| Cache                  | Key                                                                                   | Invalidated by                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `text-v{TEXT_VERSION}` | sha(PDF bytes)                                                                        | new PDF, or bumping `TEXT_VERSION`                                                           |
+| `profile`              | sha(resumeText, model)                                                                | resume text or model change                                                                  |
+| `eval`                 | sha(resumeText, coverLetter, sha(rubric), hiring guidelines, `EVAL_VERSION`, model)   | resume/cover-letter change, rubric/guidelines edit, prompt/schema version bump, model change |
+| `presentation`         | sha(resumeText, coverLetter, `PRESENTATION_VERSION`, model)                           | prompt version bump, model change                                                            |
+| `ocr`                  | sha(PDF bytes, scanned page numbers, `OCR_VERSION`, model)                            | new PDF, prompt version bump, model change                                                   |
+| `tiebreak`             | sha(rubric, members' ids + evaluations + presentation scores, margin, version, model) | any member's judgements, the group, the margin or the model change                           |
 
 ---
 
@@ -160,8 +166,9 @@ In folder mode, the browser sends a server-side path (default `./resumes`). The 
 2. Analyze     pool(files, CONCURRENCY=8, processFile)
                after each file: emit progress; save partial results.json (at most every 2 s)
 
-3. Rerank      finalize(): top RERANK_TOP (15) non-disqualified by score
-               ──LLM──► rerankTop → llmRank + rationale
+3. Tie-break   finalize(): tieGroups() groups qualified candidates not rated "no" whose scores are
+               within TIE_MARGIN (3) points of the group's top score (at most 8 per group)
+               ──LLM──► breakTie per group → tieBreak (position + rationale), cached
                rankCandidates → results.json (partial=false)
 
 4. Done        meta.status = done; emit stage=done
@@ -187,7 +194,7 @@ POST /api/runs/:id/resume  → resumeRun()
    • files = prior candidate paths ∪ PDFs currently in meta.folder
    • skip done files; retry failed ones; a file that has failed 2 times is skipped
      ("skipped after 2 attempts")
-   • continue as a normal run → finalize (rerank) → done
+   • continue as a normal run → finalize (tie-breaks) → done
 ```
 
 On startup, `markInterruptedRuns()` changes any run still marked `running` to `stopped` with `interrupted: true`, so a run cut off by a crash or restart can be resumed.
@@ -204,8 +211,12 @@ pdfToText  [cache: text]
    │  • unlabeled pages inherit the previous section
    │  • fallbacks: resume_in_cover_letter, fallback (whole PDF), coverLetterIsResume
    │  • layoutSignals(resume pages): fonts, bullets, density, columns, dates, …
+   │  • scannedPages: resume/cover-letter pages with an image and < 100 chars of text
    ▼
-text < 200 chars? ──yes──► status=error ("not included in export" / "scanned or empty")
+scanned pages? ──yes──► pageImages (largest image per page → PNG) ──LLM──► ocrPage per page
+   │                    [cache: ocr]; transcriptions replace those pages' text; layout = null
+   ▼
+text < 200 chars? ──yes──► status=error ("not included in export" / "could not read the scan" / "empty")
    │ no
    ▼
 extractProfile(resume text)            [cache: profile]      ──LLM
@@ -230,7 +241,7 @@ Resume text is cut to 30,000 characters and cover letter text to 8,000 before it
 - `presentationScore` is the weighted average of six 0–10 dimensions.
 - `score = (1 − PRESENTATION_WEIGHT) × fitScore + PRESENTATION_WEIGHT × presentationScore × 10`
 - A triggered dealbreaker sets `disqualified`.
-- `rankCandidates` sorts by: not disqualified first, then `llmRank` (shortlist), then `score`, then `mustMet`. Error candidates go last with `rank = null`.
+- `rankCandidates` sorts by: not disqualified first, then `score` (tie-broken candidates use their group's top score, then their tie-break position), then `mustMet`. Error candidates go last with `rank = null`. It also records `scoreRank`, the rank by score alone.
 
 ### 4.5 Live progress (SSE)
 
@@ -256,10 +267,26 @@ run.js: PUT /api/runs/:id/rubric (edited rubric)
   → for each candidate path: processFile(file, newRubric)
         text, profile, presentation → cache hits
         eval → cache miss (rubric hash changed) → LLM
-  → finalize() (rerank again) → status=done
+  → finalize() (tie-breaks again) → status=done
 ```
 
-Only the evaluation and rerank calls go back to the model.
+Only the evaluation and tie-break calls go back to the model, and tie-breaks only for groups whose members changed.
+
+### 4.6a Adding resumes
+
+```
+POST /api/runs/:id/files {uploadId?}
+  → addResumes(): refuse while running or if cancelled
+  → candidates = PDFs in the upload (if any) ∪ new PDFs in meta.folder, minus files already in the run
+  → skip files whose content hash matches a resume already in the run (reported as duplicates)
+  → append to meta.files
+  → done/error run: status=running, launch with prior = existing candidates (kept as they are)
+    paused run or rubric awaiting review: picked up when it continues
+```
+
+### 4.6b Cost estimates
+
+`POST /api/runs/:id/estimate {rubric?}` walks the files that would be processed (with the saved or the given rubric) and checks which model results are already cached. Uncached calls are estimated from the prompt and document lengths (about 4 characters per token) plus typical output sizes, with about one tie-break call per 8 candidates. The run page shows the estimate before a rubric is approved and in the re-score confirmation. Every model call adds its reported token usage to `meta.usage`, shown on the run page. With `PRICE_INPUT_PER_1M` and `PRICE_OUTPUT_PER_1M` set, both include a cost.
 
 ### 4.7 Viewing results
 
@@ -269,6 +296,9 @@ Only the evaluation and rerank calls go back to the model.
 | `GET /api/runs`                  | index                   | run list with analyzed count, top 3, live progress |
 | `GET /api/runs/:id`              | run, candidate, compare | meta, rubric, results, reviews, progress           |
 | `PUT /api/runs/:id/reviews/:cid` | candidate               | save a manual decision and notes                   |
+| `PUT /api/runs/:id/reviews`      | run                     | set one decision on several candidates, keep notes |
+| `POST /api/runs/:id/files`       | run                     | add uploaded PDFs or new PDFs from the folder      |
+| `POST /api/runs/:id/estimate`    | run                     | approximate calls, tokens and cost to (re)process  |
 | `DELETE /api/runs/:id`           | index                   | delete a run (409 if in progress)                  |
 | `POST /api/runs/:id/stop`        | run                     | stop a running run (409 if not running)            |
 | `POST /api/runs/:id/resume`      | run                     | resume a stopped, interrupted or failed run        |
@@ -277,7 +307,7 @@ Only the evaluation and rerank calls go back to the model.
 
 The candidate and compare pages are client-side views of the same `GET /api/runs/:id` payload. The candidate page supports ←/→ navigation in rank order. The compare page shows the candidates selected on the run page (`?ids=a,b,c`).
 
-Manual reviews are stored separately from model evaluations in `reviews.json`, so re-scoring does not overwrite them. The candidate page auto-saves decisions and notes (up to 5,000 characters), with Y/M/N shortcuts for decisions. The run table can filter and sort by review decision and search review notes. CSV exports include `review_decision` and `review_notes`. Reviews do not affect the computed score or ranking and are not sent to the model.
+Manual reviews are stored separately from model evaluations in `reviews.json`, so re-scoring does not overwrite them. The candidate page auto-saves decisions and notes (up to 5,000 characters), with Y/M/N shortcuts for decisions. The run table can filter and sort by review decision and search review notes, and set a decision on several selected candidates at once (buttons or Y/M/N). CSV exports include `review_decision` and `review_notes`. Reviews do not affect the computed score or ranking and are not sent to the model.
 
 ---
 
@@ -287,7 +317,8 @@ Manual reviews are stored separately from model evaluations in `reviews.json`, s
 
 - **Retries:** up to 6 attempts on network errors, 429 and 5xx responses. It uses the `retry-after` header when present, otherwise exponential backoff capped at 30 s with jitter. Other 4xx errors and JSON parse errors fail right away. The SDK's own retries are turned off (`maxRetries: 0`).
 - **Temperature fallback:** if the model rejects the `temperature` parameter (some reasoning models do), the call is retried without it.
-- **Calls per run:** 1 (rubric) + 3 per resume (profile, eval, presentation) + 1 (rerank), minus any cache hits.
+- **Calls per run:** 1 (rubric) + 3 per resume (profile, eval, presentation) + 1 per scanned page (OCR) + 1 per tie-break group, minus any cache hits.
+- **Usage:** each call's reported prompt and completion tokens are added to the current run's `usage` (carried in `llmContext`).
 
 ---
 
@@ -301,14 +332,15 @@ Manual reviews are stored separately from model evaluations in `reviews.json`, s
 | `DATA_DIR`                                                                 | Project root / executable directory | Data and `.env` location; set before startup, not inside `.env`           |
 | `NO_BROWSER`                                                               | (unset)                             | Any non-empty value disables automatic browser opening in compiled builds |
 | `CONCURRENCY`                                                              | `8`                                 | Resumes processed in parallel                                             |
-| `RERANK_TOP`                                                               | `15`                                | Shortlist size for LLM reranking                                          |
+| `TIE_MARGIN`                                                               | `3`                                 | Score difference (points) within which candidates are tie-broken          |
+| `PRICE_INPUT_PER_1M`, `PRICE_OUTPUT_PER_1M`                                | (unset)                             | Prices per 1M tokens, for cost estimates and usage cost                   |
 | `PRESENTATION_WEIGHT`                                                      | `0.15`                              | Share of the final score that comes from presentation                     |
 
 `src/env.js` loads `.env` from the data directory, creating it from `.env.example` or a built-in template if missing. Existing environment variables take precedence. `npm start` also loads `.env` from the current working directory via Node's `--env-file-if-exists` flag.
 
 The settings page (`/settings`, backed by `GET`/`PUT /api/settings` and `POST /api/settings/test`) edits the same `.env`, keeping comments and order, and applies changes without a restart. The home page redirects to `/settings?setup=1` while Azure OpenAI is not configured. The API key is never sent to the browser. Keys set by real environment variables are shown read-only. Saving is refused while an analysis is running.
 
-`AZURE_OPENAI_DEPLOYMENT`, `RERANK_TOP` and `PRESENTATION_WEIGHT` are recorded in each run's `meta.json` (`model`, `rerankTop`, `presentationWeight`) when it is created. Resuming or re-scoring a run uses those recorded values, so settings changes only affect new runs. The run's model is passed to LLM calls through `llmContext`. Endpoint, API key, API version and `CONCURRENCY` always use the current settings.
+`AZURE_OPENAI_DEPLOYMENT`, `TIE_MARGIN` and `PRESENTATION_WEIGHT` are recorded in each run's `meta.json` (`model`, `tieMargin`, `presentationWeight`) when it is created. Resuming or re-scoring a run uses those recorded values, so settings changes only affect new runs. The run's model is passed to LLM calls through `llmContext`. Endpoint, API key, API version and `CONCURRENCY` always use the current settings.
 
 ---
 
@@ -318,4 +350,4 @@ The settings page (`/settings`, backed by `GET`/`PUT /api/settings` and `POST /a
 - **Single process.** Concurrency is limited by `CONCURRENCY` and the Azure rate limits. There is no job queue.
 - **No authentication.** Folder mode lets the client point the server at any local path. The tool is meant to run locally.
 - **Uploads are never cleaned up.** Files in `uploads/` and entries in `cache/` stay until they are deleted by hand.
-- **PDF heuristics.** Segmentation depends on the export's page labels. Scanned or image-only PDFs produce no text and are reported as errors.
+- **PDF heuristics.** Segmentation depends on the export's page labels. Scanned pages are read with OCR, which needs a deployment that accepts images.

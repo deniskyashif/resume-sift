@@ -95,6 +95,35 @@
  */
 
 /**
+ * @typedef {object} TieBreak
+ * @property {number} group Index of the group, highest scores first.
+ * @property {number} anchor Top score in the group; every member is ranked as if it had this score.
+ * @property {number} position 1-based position within the group after the tie-break.
+ * @property {number} size
+ * @property {number} margin Points that defined "close" for this run.
+ * @property {string} rationale
+ */
+
+/**
+ * @typedef {object} Usage
+ * @property {number} calls
+ * @property {number} inputTokens
+ * @property {number} outputTokens
+ */
+
+/**
+ * Response of POST /api/runs/:id/estimate. Token counts are approximate.
+ * @typedef {object} Estimate
+ * @property {number} files Resumes to process.
+ * @property {number} cached Of those, resumes whose model results are already cached.
+ * @property {number} ocrPages Scanned pages that need OCR.
+ * @property {number} calls
+ * @property {number} inputTokens
+ * @property {number} outputTokens
+ * @property {number | null} cost Null when no prices are set.
+ */
+
+/**
  * A resume in a run. Failed files only carry the base fields plus `error`.
  * @typedef {object} Candidate
  * @property {string} id
@@ -104,9 +133,12 @@
  * @property {string} [error]
  * @property {number} [attempts]
  * @property {number | null} [rank]
- * @property {number} [llmRank]
- * @property {string} [rerankRationale]
+ * @property {number} [scoreRank] Rank by score alone, before tie-breaks.
+ * @property {TieBreak} [tieBreak] Set when the candidate was in a group of near-equal scores ordered by the model.
+ * @property {number} [llmRank] Legacy: shortlist order from runs created before tie-breaks.
+ * @property {string} [rerankRationale] Legacy, see llmRank.
  * @property {string} [rubricKey]
+ * @property {number[]} [ocrPages] Pages whose text was read from scanned images.
  * @property {number} [pages]
  * @property {number[]} [resumePages]
  * @property {number[]} [coverLetterPages]
@@ -149,7 +181,9 @@
  * @property {string} folder
  * @property {string} model
  * @property {number} presentationWeight
- * @property {number} [rerankTop] Missing on runs created before it was recorded.
+ * @property {number} [rerankTop] Legacy: shortlist size of runs created before tie-breaks.
+ * @property {number} [tieMargin] Missing on runs created before it was recorded.
+ * @property {Usage} [usage] Model calls and tokens used so far.
  * @property {string} createdAt
  * @property {RunStatus} status
  * @property {number} total
@@ -189,6 +223,7 @@
  * @property {Results} results
  * @property {Reviews} reviews
  * @property {Progress | null} progress
+ * @property {number | null} usageCost Cost of the tokens used so far, null when no prices are set.
  */
 
 /**

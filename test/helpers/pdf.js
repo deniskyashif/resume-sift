@@ -29,43 +29,69 @@ function pdfString(s) {
 
 /**
  * @typedef {{ text: string, x: number, y: number, size?: number, bold?: boolean, color?: [number, number, number] }} PdfText
+ * @typedef {{ width: number, height: number, rgb: Uint8Array }} PdfImage Uncompressed RGB pixels, drawn full page.
  * @param {PdfText[][]} pages Text items per page (PDF coordinates, origin bottom-left).
+ * @param {(PdfImage | null)[]} [images] Optional image per page, e.g. to simulate a scanned page.
  * @returns {Buffer}
  */
-export function makePdf(pages) {
-  /** @type {string[]} */
+export function makePdf(pages, images = []) {
+  /** @type {(string | Buffer)[]} */
   const objects = [];
-  const pageIds = pages.map((_, i) => 5 + i * 2);
+  const pageIds = pages.map((_, i) => 5 + i * 3);
   objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
   objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`;
   objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
   objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
   pages.forEach((items, i) => {
-    const content = items
+    const image = images[i];
+    const imageId = pageIds[i] + 2;
+    const text = items
       .map((t) => {
         const [r, g, b] = t.color ?? [0, 0, 0];
         return `BT ${r} ${g} ${b} rg /${t.bold ? 'F2' : 'F1'} ${t.size ?? 10} Tf 1 0 0 1 ${t.x} ${t.y} Tm ${pdfString(t.text)} Tj ET`;
       })
       .join('\n');
+    const content = image ? `q ${PAGE_W} 0 0 ${PAGE_H - 60} 0 0 cm /Im1 Do Q\n${text}` : text;
+    const xobject = image ? ` /XObject << /Im1 ${imageId} 0 R >>` : '';
     objects[pageIds[i]] =
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageIds[i] + 1} 0 R >>`;
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobject} >> /Contents ${pageIds[i] + 1} 0 R >>`;
     objects[pageIds[i] + 1] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
+    objects[imageId] = image
+      ? Buffer.concat([
+          Buffer.from(
+            `<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${image.rgb.length} >>\nstream\n`,
+            'latin1',
+          ),
+          Buffer.from(image.rgb),
+          Buffer.from('\nendstream', 'latin1'),
+        ])
+      : '<< >>';
   });
 
-  let out = '%PDF-1.4\n';
+  /** @type {Buffer[]} */
+  const parts = [Buffer.from('%PDF-1.4\n', 'latin1')];
+  let length = parts[0].length;
+  /** @param {string | Buffer} s */
+  const write = (s) => {
+    const b = typeof s === 'string' ? Buffer.from(s, 'latin1') : s;
+    parts.push(b);
+    length += b.length;
+  };
   /** @type {number[]} */
   const offsets = [];
   for (let id = 1; id < objects.length; id++) {
-    offsets[id] = out.length;
-    out += `${id} 0 obj\n${objects[id]}\nendobj\n`;
+    offsets[id] = length;
+    write(`${id} 0 obj\n`);
+    write(objects[id]);
+    write('\nendobj\n');
   }
-  const xref = out.length;
-  out += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+  const xref = length;
+  write(`xref\n0 ${objects.length}\n0000000000 65535 f \n`);
   for (let id = 1; id < objects.length; id++) {
-    out += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
+    write(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`);
   }
-  out += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, 'latin1');
+  write(`trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return Buffer.concat(parts);
 }
 
 /** @param {string} text @param {number} size @param {number} width */

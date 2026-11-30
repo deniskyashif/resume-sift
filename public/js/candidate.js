@@ -13,6 +13,8 @@ import {
   candName,
   isDone,
   allCriteria,
+  capReason,
+  verdictConflict,
   STATUS_ICON,
   REVIEW_LABEL,
   runUrl,
@@ -128,9 +130,66 @@ function Summary({ c, cur }) {
         <b>Nice-to-have requirements:</b>
         ${c.niceTotal ? `${c.niceMet} of ${c.niceTotal} met` : 'none defined for this role'}
       </div>
-      ${c.rerankRationale && html`<div>★ ${c.rerankRationale}</div>`}
+      ${c.rerankRationale && !c.tieBreak && html`<div>★ ${c.rerankRationale}</div>`}
     </div>
     ${c.segmentation && SEGMENTATION_NOTE[c.segmentation] && html`<div class="small" style="margin-top:8px;color:var(--amber)">⚠️ ${SEGMENTATION_NOTE[c.segmentation]}</div>`}
+    ${
+      (c.ocrPages?.length ?? 0) > 0 &&
+      html`<div class="small" style="margin-top:8px;color:var(--amber)">
+        ⚠️ ${pageList(c.ocrPages)} ${(c.ocrPages?.length ?? 0) > 1 ? 'are scans' : 'is a scan'}: the text was read with
+        OCR, so quotes may contain recognition errors and layout measurements are unavailable.
+      </div>`
+    }
+  <//>`;
+}
+
+/** @param {DoneCandidate} c */
+const label = (c) => `${candName(c)} (${Math.round(c.score)})`;
+
+/**
+ * Explains the candidate's position: score order, tie-breaks, disqualification and verdict caps.
+ * @param {{ c: DoneCandidate, data: RunDetails, cur: string | null }} props
+ */
+function WhyRank({ c, data, cur }) {
+  const rubric = data.rubric;
+  const done = data.results.candidates.filter(isDone).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+  const i = done.findIndex((x) => x.id === c.id);
+  const above = done[i - 1];
+  const below = done[i + 1];
+  const qualified = done.filter((x) => !x.disqualified).length;
+  const tb = c.tieBreak;
+  let order;
+  if (c.disqualified) {
+    const triggered = (rubric?.dealbreakers || [])
+      .filter((d) => c.triggeredDealbreakers?.includes(d.id))
+      .map((d) => d.description);
+    order = `Disqualified by a dealbreaker (${triggered.join('; ') || 'see below'}), so it is ranked below all ${qualified} qualified candidates, whatever its score.`;
+  } else if (tb) {
+    const others = tb.size - 1;
+    order = html`Its score is within ${tb.margin} points of ${others} other candidate${others > 1 ? 's' : ''}, too close
+      for the score to separate them, so the AI compared the group side by side and placed it${' '}
+      <b>${tb.position} of ${tb.size}</b>${c.scoreRank ? ` (by score alone it would be #${c.scoreRank})` : ''}.
+      ${tb.rationale && html`<blockquote>${tb.rationale}</blockquote>`}`;
+  } else if (c.llmRank) {
+    order = 'Placed by a side-by-side comparison of the top candidates (analysis created before tie-breaks).';
+  } else {
+    order = `Ordered by overall score: ${c.score}/100.`;
+    if (c.evaluation.recommendation === 'no') {
+      order += ' Candidates rated No are never moved by tie-breaks.';
+    }
+  }
+  const cap = capReason(rubric, c);
+  const conflict = verdictConflict(rubric, c);
+  return html`<${Section} id="s-rank" nav="Why this rank" cur=${cur}>
+    <h2>Why rank #${c.rank} of ${done.length}</h2>
+    <div class="small" style="display:flex;flex-direction:column;gap:6px">
+      <div>${order}</div>
+      <div class="muted">
+        ${above && html`Above: <a href=${candidateUrl(runId, above.id)}>${label(above)}</a>`} ${above && below && ' · '}
+        ${below && html`Below: <a href=${candidateUrl(runId, below.id)}>${label(below)}</a>`}
+      </div>
+      ${cap && html`<div>${cap}</div>`} ${conflict && html`<div style="color:var(--amber)">⚑ ${conflict}</div>`}
+    </div>
   <//>`;
 }
 
@@ -526,6 +585,7 @@ function CandidatePage({ data, c }) {
     <div class="split">
       <div>
         <${Summary} c=${c} cur=${cur} />
+        <${WhyRank} c=${c} data=${data} cur=${cur} />
         ${rubric.dealbreakers.length > 0 && html`<${Dealbreakers} c=${c} rubric=${rubric} cur=${cur} />`}
         <${ReviewPanel} c=${c} initial=${data.reviews[c.id]} cur=${cur} api=${review} />
         <div class="grid cols-2">

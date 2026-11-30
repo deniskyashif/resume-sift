@@ -394,6 +394,30 @@ tr.dq {
   background: var(--red-soft);
   color: var(--red);
 }
+.conflict-flag {
+  color: var(--amber);
+  font-weight: 700;
+  cursor: help;
+}
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+}
+.bulk-bar button.review-yes {
+  color: var(--green);
+}
+.bulk-bar button.review-maybe {
+  color: var(--amber);
+}
+.bulk-bar button.review-no {
+  color: var(--red);
+}
 
 .scorebar {
   display: flex;
@@ -451,6 +475,25 @@ tr.dq {
   height: 100%;
   background: var(--primary);
   transition: width 0.3s;
+}
+.progress.indeterminate > i {
+  width: 30%;
+  animation: progress-slide 1.2s ease-in-out infinite;
+}
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress.indeterminate > i {
+    width: 100%;
+    animation: none;
+    opacity: 0.4;
+  }
 }
 
 ul.bullets {
@@ -819,4 +862,26 @@ tr.kb-cur > td:first-child {
   body {
     padding-bottom: 0;
   }
+}
+
+.badge.kind-ai {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.badge.kind-code {
+  background: #eef1f5;
+  color: #374151;
+}
+.how-table td {
+  vertical-align: top;
+}
+.how-table .nowrap {
+  white-space: nowrap;
+}
+.panel pre {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  overflow-x: auto;
 }

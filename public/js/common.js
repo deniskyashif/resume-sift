@@ -1,4 +1,4 @@
-import { html } from './lib/html.js';
+import { html, useRef, useState } from './lib/html.js';
 
 /** @typedef {import('../../src/types.js').Candidate} Candidate */
 /** @typedef {import('../../src/types.js').DoneCandidate} DoneCandidate */
@@ -89,6 +89,7 @@ export function Header({ crumbs = [] }) {
       ${crumbs.map((c) => html`<span>/</span>${c.href ? html`<a href=${c.href}>${c.label}</a>` : html`<span>${c.label}</span>`}`)}
     </div>
     <span class="spacer"></span>
+    <a href="/how-it-works" class="settings-link" title="How it works (g h)">? How it works</a>
     <a href="/settings" class="settings-link" title="Settings (g s)">⚙ Settings</a>
   </header>`;
 }
@@ -149,3 +150,114 @@ export const Bullets = ({ items, class: cls = '' }) =>
 
 /** @param {{ items: string[] }} props */
 export const Tags = ({ items }) => items.map((s) => html`<span class="tag">${s}</span>`);
+
+// A "no" verdict despite a fit score at or above this is flagged, since the two disagree.
+export const CONFLICT_FIT = 60;
+
+/**
+ * Why a candidate rated "no" has a high fit score, or null when there is no conflict.
+ * @param {Rubric | null} rubric
+ * @param {Candidate} c
+ */
+export function verdictConflict(rubric, c) {
+  if (!isDone(c) || c.disqualified || c.evaluation.recommendation !== 'no' || c.fitScore < CONFLICT_FIT) {
+    return null;
+  }
+  const missed = (rubric?.must_have || []).filter(
+    (r) => (r.weight ?? 1) >= 3 && c.evaluation.criteria.find((e) => e.id === r.id)?.status !== 'met',
+  );
+  const notMet = missed.filter((r) => c.evaluation.criteria.find((e) => e.id === r.id)?.status !== 'partial');
+  if (notMet.length) {
+    return `Fit score ${c.fitScore}, but a critical must-have is not met: ${notMet.map((r) => r.description).join('; ')}. Any critical must-have not met caps the verdict at No.`;
+  }
+  if (missed.length >= 2) {
+    return `Fit score ${c.fitScore}, but ${missed.length} critical must-haves are only partly met.`;
+  }
+  return `Fit score ${c.fitScore}, but the AI judged the candidate a No overall (e.g. career mainly in a different function or too junior). Check its summary.`;
+}
+
+/**
+ * Explains a recommendation the code lowered from the model's, or null when it was kept.
+ * @param {Rubric | null} rubric
+ * @param {DoneCandidate} c
+ */
+export function capReason(rubric, c) {
+  const e = c.evaluation;
+  if (!e.llm_recommendation || e.llm_recommendation === e.recommendation) {
+    return null;
+  }
+  const status = (/** @type {Criterion} */ r) => e.criteria.find((x) => x.id === r.id)?.status ?? 'not_met';
+  const must = rubric?.must_have || [];
+  const critical = must.filter((r) => (r.weight ?? 1) >= 3);
+  let why = 'not every must-have is met';
+  if (critical.some((r) => status(r) === 'not_met')) {
+    why = `critical must-have not met: ${critical
+      .filter((r) => status(r) === 'not_met')
+      .map((r) => r.description)
+      .join('; ')}`;
+  } else if (critical.filter((r) => status(r) === 'partial').length >= 2) {
+    why = 'two or more critical must-haves are only partly met';
+  }
+  return `The AI suggested ${REC_LABEL[e.llm_recommendation]}; lowered to ${REC_LABEL[e.recommendation]} because ${why}.`;
+}
+
+/** @param {number} n */
+export const fmtTokens = (n) =>
+  n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(Math.round(n));
+
+/** @param {number | null | undefined} cost */
+export const fmtCost = (cost) => (cost == null ? '' : cost < 0.01 && cost > 0 ? '< 0.01' : cost.toFixed(2));
+
+/**
+ * A short "X calls · Y in / Z out tokens · ≈ cost" line.
+ * @param {{ calls: number, inputTokens: number, outputTokens: number }} u
+ * @param {number | null} cost
+ */
+export const usageLine = (u, cost) =>
+  `${u.calls} model call${u.calls === 1 ? '' : 's'} · ${fmtTokens(u.inputTokens)} input / ${fmtTokens(u.outputTokens)} output tokens${cost == null ? '' : ` · ≈ ${fmtCost(cost)}`}`;
+
+/** @param {{ onFiles: (files: File[]) => void, count: number }} props */
+export function Dropzone({ onFiles, count }) {
+  const [over, setOver] = useState(false);
+  const input = useRef(/** @type {HTMLInputElement | null} */ (null));
+  /** @param {FileList | null | undefined} list */
+  const pick = (list) => onFiles([...(list || [])].filter((f) => f.name.toLowerCase().endsWith('.pdf')));
+  return html`
+    <div
+      class="dropzone ${over ? 'over' : ''}"
+      onClick=${() => input.current?.click()}
+      onDragOver=${(/** @type {DragEvent} */ e) => (e.preventDefault(), setOver(true))}
+      onDragLeave=${() => setOver(false)}
+      onDrop=${(/** @type {DragEvent} */ e) => {
+        e.preventDefault();
+        setOver(false);
+        pick(e.dataTransfer?.files);
+      }}
+    >
+      Drop PDF files here or click to choose
+      <input
+        type="file"
+        ref=${input}
+        accept="application/pdf"
+        multiple
+        hidden
+        onChange=${(/** @type {Event} */ e) => pick(/** @type {HTMLInputElement} */ (e.currentTarget).files)}
+      />
+    </div>
+    <div class="small muted" style="margin-top:6px">${count ? `${count} PDF file(s) selected` : ''}</div>
+  `;
+}
+
+/**
+ * Uploads PDFs into a new upload folder and returns its id.
+ * @param {File[]} files
+ * @param {(msg: string) => void} onStatus
+ */
+export async function uploadFiles(files, onStatus) {
+  const { uploadId } = await api('/api/uploads', { method: 'POST' });
+  for (const [i, f] of files.entries()) {
+    onStatus(`Uploading ${i + 1}/${files.length}…`);
+    await api(`/api/uploads/${uploadId}/${encodeURIComponent(f.name)}`, { method: 'PUT', body: f });
+  }
+  return uploadId;
+}

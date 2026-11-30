@@ -35,6 +35,14 @@ Fallbacks:
 
 Flags are shown on the candidate page. The PDF viewer opens on the first resume page.
 
+### Scanned resumes (OCR)
+
+A resume or cover-letter page that holds an image but almost no text (under 100 characters) is treated as a scan. The largest image on the page is sent to the configured deployment, which transcribes it, and the transcription replaces the page's text. This needs a deployment that accepts images (e.g. gpt-4o or gpt-4.1).
+
+- Only resume and cover-letter pages are read this way, so questionnaire pages are still never sent to the model.
+- Layout signals come from the PDF's text positions, which a scan doesn't have, so presentation is assessed from the transcribed text alone and the candidate page says so.
+- Transcription can contain recognition errors, which may affect quoted evidence.
+
 ---
 
 ## 2. Job fit
@@ -59,7 +67,9 @@ The evaluator also receives the original hiring guidelines (the job prompt), not
 - two or more critical must-haves `partial` → at most `maybe`
 - `strong_yes` requires every must-have `met`
 
-The model's uncapped value is kept as `llm_recommendation`.
+The model's uncapped value is kept as `llm_recommendation`, and the candidate page explains any cap.
+
+A candidate rated `no` with a fit score of 60 or more is flagged ⚑ in the ranking, with the reason: usually a critical must-have that is not met, otherwise the model's own overall judgement. The ranking can be filtered to these cases so a reviewer can check them.
 
 ---
 
@@ -128,7 +138,12 @@ score = (1 − w) × fitScore + w × presentationScore × 10        w = PRESENTA
 ```
 
 1. Candidates are sorted by `score`. Disqualified candidates are placed last.
-2. The top `RERANK_TOP` (default 15) are compared side by side by the model, which sees fit and presentation together. It is told that **job fit is primary and presentation is secondary**, mainly used to separate candidates of similar fit. The resulting order is marked ★ in the UI.
+2. **Tie-breaks.** Scores a few points apart don't separate candidates meaningfully, so qualified candidates not rated `no` are grouped when their scores are within `TIE_MARGIN` points (default 3) of the group's highest score. Groups have at most 8 candidates. The model compares each group side by side, weighing the evidence for each criterion. It is told that **job fit is primary and presentation is secondary**, and receives the candidates in an arbitrary order, so their score order doesn't anchor it.
+   - A tie-break only reorders candidates within their group. A candidate can never move past one outside its group, so a weak candidate is never compared with strong ones just to fill a list.
+   - Each group's result is cached, so re-ranking the same candidates gives the same order.
+   - If a group's comparison fails, that group keeps its score order.
+
+Tie-broken candidates are marked ★. The candidate page explains every position: the score breakdown, the rank by score alone, the tie-break result and reason, any dealbreaker, and any recommendation cap.
 
 The UI and the CSV export show `score`, `fitScore` and `presentationScore` separately, so reviewers can always see both factors.
 
@@ -139,11 +154,13 @@ The UI and the CSV export show `score`, `fitScore` and `presentationScore` separ
 | Step                         | Cache key                                                                          | Re-run when                                                    |
 | ---------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Text + segmentation + layout | PDF hash + extractor version                                                       | PDF changes or extractor logic changes                         |
+| OCR of scanned pages         | PDF hash + scanned pages + prompt version + model                                  | PDF, prompt version or model changes                           |
 | Profile                      | resume text + model                                                                | resume text or model changes                                   |
 | Evaluation                   | resume + cover letter + rubric + hiring guidelines + prompt/schema version + model | any of those inputs changes                                    |
 | Presentation                 | resume + cover letter + prompt version + model                                     | any of those inputs changes; rubric edits do not invalidate it |
+| Tie-break                    | rubric + each member's evaluation and presentation score + margin + model          | group membership or any member's judgements change             |
 
-Editing the rubric reuses the text, profile and presentation caches, re-runs evaluation for the changed rubric, and reranks the shortlist. Reranking is not cached and makes a model call when the shortlist has at least two candidates.
+Editing the rubric reuses the text, profile and presentation caches, re-runs evaluation for the changed rubric, and breaks ties again.
 
 Changing `PRESENTATION_WEIGHT` changes only the scoring arithmetic, not the model inputs. It takes effect for candidates processed in a new run or after a rubric change; existing stored scores are not automatically recalculated, and submitting an unchanged rubric keeps already-completed candidates.
 
@@ -152,4 +169,4 @@ Changing `PRESENTATION_WEIGHT` changes only the scoring arithmetic, not the mode
 - Visual quality (spacing, alignment, colour) is judged indirectly from text positions and font sizes, not from rendered images.
 - Bold or italic text and true table structure are not detected reliably from PDF text.
 - Hyperlinked contact details may appear only as their label (e.g. "LinkedIn", "Email").
-- Scanned or image-only resumes yield no text and are reported as errors.
+- Scanned pages are read with OCR (see section 1), which needs a deployment that accepts images. Scans split across several images per page are read from the largest image only.

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, readdir, rename } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir, rename, access } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { DATA_DIR } from './env.js';
@@ -50,15 +50,27 @@ export const runDir = (id) => path.join(RUNS_DIR, id);
  * @returns {Promise<T>}
  */
 export async function cached(kind, key, compute) {
-  const file = path.join(CACHE_DIR, kind, `${key}.json`);
-  const hit = await readJSON(file);
+  const hit = await readCached(kind, key);
   if (hit) {
     return hit;
   }
   const value = await compute();
-  await writeJSON(file, value);
+  await writeJSON(cacheFile(kind, key), value);
   return value;
 }
+
+/** @param {string} kind @param {string} key */
+const cacheFile = (kind, key) => path.join(CACHE_DIR, kind, `${key}.json`);
+
+/** @param {string} kind @param {string} key @returns {Promise<any>} The cached value, or null. */
+export const readCached = (kind, key) => readJSON(cacheFile(kind, key));
+
+/** @param {string} kind @param {string} key */
+export const hasCached = (kind, key) =>
+  access(cacheFile(kind, key)).then(
+    () => true,
+    () => false,
+  );
 
 /** @returns {Promise<RunMeta[]>} */
 export async function listRuns() {

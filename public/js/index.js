@@ -1,41 +1,9 @@
 import { html, render, useEffect, useRef, useState } from './lib/html.js';
-import { api, errorMessage, fmtDate, Header, scoreColor, runUrl } from './common.js';
+import { api, errorMessage, fmtDate, Header, scoreColor, runUrl, Dropzone, uploadFiles } from './common.js';
 import { useKeys, useRowCursor, focusInput } from './keys.js';
 
 /** @typedef {import('../../src/types.js').AppConfig} AppConfig */
 /** @typedef {import('../../src/types.js').RunSummary} RunSummary */
-
-/** @param {{ onFiles: (files: File[]) => void, count: number }} props */
-function Dropzone({ onFiles, count }) {
-  const [over, setOver] = useState(false);
-  const input = useRef(/** @type {HTMLInputElement | null} */ (null));
-  /** @param {FileList | null | undefined} list */
-  const pick = (list) => onFiles([...(list || [])].filter((f) => f.name.toLowerCase().endsWith('.pdf')));
-  return html`
-    <div
-      class="dropzone ${over ? 'over' : ''}"
-      onClick=${() => input.current?.click()}
-      onDragOver=${(/** @type {DragEvent} */ e) => (e.preventDefault(), setOver(true))}
-      onDragLeave=${() => setOver(false)}
-      onDrop=${(/** @type {DragEvent} */ e) => {
-        e.preventDefault();
-        setOver(false);
-        pick(e.dataTransfer?.files);
-      }}
-    >
-      Drop PDF files here or click to choose
-      <input
-        type="file"
-        ref=${input}
-        accept="application/pdf"
-        multiple
-        hidden
-        onChange=${(/** @type {Event} */ e) => pick(/** @type {HTMLInputElement} */ (e.currentTarget).files)}
-      />
-    </div>
-    <div class="small muted" style="margin-top:6px">${count ? `${count} PDF file(s) selected` : ''}</div>
-  `;
-}
 
 /** @param {{ config: AppConfig | null, nameRef: any, promptRef: any }} props */
 function NewRunForm({ config, nameRef, promptRef }) {
@@ -63,12 +31,7 @@ function NewRunForm({ config, nameRef, promptRef }) {
         if (!files.length) {
           throw new Error('Select at least one PDF');
         }
-        const { uploadId } = await api('/api/uploads', { method: 'POST' });
-        for (const [i, f] of files.entries()) {
-          setStatus(`Uploading ${i + 1}/${files.length}…`);
-          await api(`/api/uploads/${uploadId}/${encodeURIComponent(f.name)}`, { method: 'PUT', body: f });
-        }
-        body.uploadId = uploadId;
+        body.uploadId = await uploadFiles(files, setStatus);
       } else {
         body.folder = folder;
       }

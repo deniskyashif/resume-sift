@@ -114,20 +114,70 @@ export function computeScore(rubric, evaluation, presentation, presentationWeigh
   };
 }
 
+export const DEFAULT_TIE_MARGIN = 3;
+export const MAX_TIE_GROUP = 8;
+
 /**
- * Sorts done candidates (qualified first, then shortlist order, then score) and assigns ranks; failures go last.
+ * Groups qualified candidates not rated "no" whose scores are within `margin` points of the group's top score.
+ * Only groups of two or more are returned, largest score first, each at most `maxSize` long.
+ * @param {Candidate[]} candidates
+ * @param {number} margin
+ * @param {number} [maxSize]
+ * @returns {Candidate[][]}
+ */
+export function tieGroups(candidates, margin, maxSize = MAX_TIE_GROUP) {
+  const eligible = candidates
+    .filter((c) => c.status === 'done' && !c.disqualified && c.evaluation?.recommendation !== 'no')
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  /** @type {Candidate[][]} */
+  const groups = [];
+  /** @type {Candidate[]} */
+  let group = [];
+  for (const c of eligible) {
+    if (group.length && ((group[0].score ?? 0) - (c.score ?? 0) > margin || group.length >= maxSize)) {
+      groups.push(group);
+      group = [];
+    }
+    group.push(c);
+  }
+  groups.push(group);
+  return groups.filter((g) => g.length >= 2);
+}
+
+/** @param {Candidate} a @param {Candidate} b */
+const byScore = (a, b) => (b.score ?? 0) - (a.score ?? 0) || (b.mustMet ?? 0) - (a.mustMet ?? 0);
+/** @param {Candidate} c */
+const sortScore = (c) => c.tieBreak?.anchor ?? c.score ?? 0;
+
+/**
+ * Sorts done candidates and assigns ranks; failures go last. Qualified candidates come first, ordered by score.
+ * Candidates in a tie-break group share their group's top score and are ordered by the tie-break.
+ * `scoreRank` is the rank by score alone, for explaining how far a tie-break moved a candidate.
  * @param {Candidate[]} candidates
  */
 export function rankCandidates(candidates) {
   const ok = candidates.filter((c) => c.status === 'done');
+  /** @param {Candidate} a @param {Candidate} b */
+  const qualifiedFirst = (a, b) => (a.disqualified === b.disqualified ? 0 : a.disqualified ? 1 : -1);
+  [...ok].sort((a, b) => qualifiedFirst(a, b) || byScore(a, b)).forEach((c, i) => (c.scoreRank = i + 1));
   ok.sort((a, b) => {
-    if (a.disqualified !== b.disqualified) {
-      return a.disqualified ? 1 : -1;
+    const q = qualifiedFirst(a, b);
+    if (q) {
+      return q;
     }
-    if ((a.llmRank ?? Infinity) !== (b.llmRank ?? Infinity)) {
-      return (a.llmRank ?? Infinity) - (b.llmRank ?? Infinity);
+    const s = sortScore(b) - sortScore(a);
+    if (s) {
+      return s;
     }
-    return (b.score ?? 0) - (a.score ?? 0) || (b.mustMet ?? 0) - (a.mustMet ?? 0);
+    const ga = a.tieBreak?.group ?? Infinity;
+    const gb = b.tieBreak?.group ?? Infinity;
+    if (ga !== gb) {
+      return ga - gb;
+    }
+    if (a.tieBreak && b.tieBreak) {
+      return a.tieBreak.position - b.tieBreak.position;
+    }
+    return byScore(a, b);
   });
   ok.forEach((c, i) => (c.rank = i + 1));
   const rest = candidates.filter((c) => c.status !== 'done');

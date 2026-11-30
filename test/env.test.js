@@ -16,7 +16,7 @@ before(async () => {
   process.env.DATA_DIR = dir;
   // Variables inherited from the shell (e.g. loaded from .env by Bun) would lock settings.
   for (const key of Object.keys(process.env)) {
-    if (/^(AZURE_OPENAI_|CONCURRENCY$|RERANK_TOP$|PRESENTATION_WEIGHT$)/.test(key)) {
+    if (/^(AZURE_OPENAI_|CONCURRENCY$|TIE_MARGIN$|PRESENTATION_WEIGHT$|PRICE_)/.test(key)) {
       delete process.env[key];
     }
   }
@@ -35,7 +35,7 @@ describe('applyEnvUpdates', () => {
   });
 
   test('appends missing keys', () => {
-    assert.equal(env.applyEnvUpdates('PORT=3000\n\n', { RERANK_TOP: '10' }), 'PORT=3000\nRERANK_TOP=10\n');
+    assert.equal(env.applyEnvUpdates('PORT=3000\n\n', { TIE_MARGIN: '4' }), 'PORT=3000\nTIE_MARGIN=4\n');
   });
 
   test('leaves commented-out keys alone', () => {
@@ -59,7 +59,7 @@ describe('validateSettings', () => {
     deployment: 'gpt-4o',
     apiVersion: '',
     concurrency: '4',
-    rerankTop: '10',
+    tieMargin: '4',
     presentationWeight: '0.2',
   };
 
@@ -69,9 +69,14 @@ describe('validateSettings', () => {
       AZURE_OPENAI_DEPLOYMENT: 'gpt-4o',
       AZURE_OPENAI_API_VERSION: settings.DEFAULT_API_VERSION,
       CONCURRENCY: '4',
-      RERANK_TOP: '10',
+      TIE_MARGIN: '4',
       PRESENTATION_WEIGHT: '0.2',
     });
+  });
+
+  test('clears optional settings without a default, such as prices', () => {
+    const out = settings.validateSettings({ priceInput: '2.5', priceOutput: '' });
+    assert.deepEqual(out, { PRICE_INPUT_PER_1M: '2.5', PRICE_OUTPUT_PER_1M: '' });
   });
 
   test('rejects invalid values', () => {

@@ -1,6 +1,6 @@
 # Evaluating judgement quality
 
-`npm test` checks that the code is correct. This harness measures whether the **AI's judgements** are good: it runs the real pipeline (profile, evaluation, presentation, rerank) against Azure OpenAI on synthetic, labelled resumes and compares the output with the labels and with a saved baseline.
+`npm test` checks that the code is correct. This harness measures whether the **AI's judgements** are good: it runs the real pipeline (profile, evaluation, presentation, tie-breaks) against Azure OpenAI on synthetic, labelled resumes and compares the output with the labels and with a saved baseline.
 
 It makes real model calls (about 3 per candidate per repeat), so it is run locally, on demand. Run it whenever you change a prompt, a schema, the scoring rules or the model deployment.
 

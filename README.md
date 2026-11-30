@@ -18,7 +18,7 @@ ResumeSift is a local app that reads a folder of PDF resumes (and cover letters)
 2. Run it. The app opens in your browser (default `http://localhost:3000`, or the next free port). Close the terminal window to stop it.
 3. On first launch a setup page asks for your Azure OpenAI endpoint, API key and deployment. Use **Test connection** to check them, then save. You can change them later under **⚙ Settings**.
 
-Settings are saved to the `.env` file next to the executable, which you can also edit by hand. Values set as environment variables take precedence and can't be changed from the settings page. Changing the deployment, shortlist size or presentation weight only affects new analyses: each analysis keeps the settings it was created with.
+Settings are saved to the `.env` file next to the executable, which you can also edit by hand. Values set as environment variables take precedence and can't be changed from the settings page. Changing the deployment, tie margin or presentation weight only affects new analyses: each analysis keeps the settings it was created with.
 
 Everything is stored next to the executable: `.env`, `runs/` (results), `cache/` (LLM outputs), `uploads/`, and `resumes/` (default resume folder). To move or back up the app, copy the whole folder.
 
@@ -76,11 +76,23 @@ See the [evaluation methodology](doc/METHODOLOGY.md) for full details.
 4. **Evaluate fit**: each criterion is judged `met` / `partial` / `not_met` with quoted evidence from the resume or cover letter, plus strengths, weaknesses, fit summary, recommendation and interview questions.
 5. **Assess presentation**: the resume is scored 0-10 on conciseness, structure, readability, impact, consistency and ATS-friendliness, with an experience-aware length expectation and concrete issues.
 6. **Score**: computed in code: `score = (1 − PRESENTATION_WEIGHT) × fitScore + PRESENTATION_WEIGHT × presentationScore × 10` (fit is 0–100, presentation is 0–10; default 15% presentation). Triggered dealbreakers disqualify.
-7. **Rerank**: the top `RERANK_TOP` candidates are compared side by side by the LLM to refine their order (marked ★).
+7. **Break ties**: candidates whose scores are within `TIE_MARGIN` points (default 3) of each other are compared side by side by the LLM to order them within their group (marked ★). Candidates rated No or disqualified are never moved.
 
-Results are stored in `runs/<id>/`. LLM outputs are cached in `cache/` by content, rubric and model, so re-scoring after a rubric edit reuses text, profile and presentation results, re-runs evaluation, and reranks the shortlist.
+Scanned resumes are read with OCR by the same deployment, which must accept images (e.g. gpt-4o or gpt-4.1).
 
-You can also record your own Yes/Maybe/No decisions and notes on each candidate, filter the ranking by those decisions, and include them in the CSV export. Manual reviews stay separate from AI assessments and survive re-scoring.
+Results are stored in `runs/<id>/`. LLM outputs are cached in `cache/` by content, rubric and model, so re-scoring after a rubric edit reuses text, profile and presentation results, re-runs evaluation, and breaks ties again.
+
+You can also record your own Yes/Maybe/No decisions and notes on each candidate, one at a time or for several selected candidates at once, filter the ranking by those decisions, and include them in the CSV export. Manual reviews stay separate from AI assessments and survive re-scoring.
+
+Each candidate page explains its rank: the score breakdown, its rank by score alone, any tie-break and its reason, dealbreakers, and why a recommendation was capped. Candidates rated No despite a high fit score are flagged ⚑ so you can double-check them.
+
+You can add resumes to a finished analysis by uploading them or by checking its folder for new PDFs. Only the new resumes are analyzed, and duplicates are skipped.
+
+Before an analysis starts, the rubric review shows an estimate of model calls and tokens; the analysis page shows what was actually used. Set input and output prices per 1M tokens in **⚙ Settings** to see costs too.
+
+## Keyboard shortcuts
+
+The main screens support keyboard shortcuts for common actions, including navigating analyses and candidates, switching tabs, and recording review decisions. Press `?` on any screen to see the shortcuts available there. Shortcuts pause while you're typing in a field.
 
 ## Documentation
 

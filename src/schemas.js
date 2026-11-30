@@ -101,3 +101,5 @@ export const rerankSchema = obj({
     items: obj({ id: str, rationale: str }),
   },
 });
+
+export const ocrSchema = obj({ text: str });

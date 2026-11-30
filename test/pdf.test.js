@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pdfToText } from '../src/pdf.js';
-import { applicationPdf } from './helpers/pdf.js';
+import { pdfToText, pageImages, joinPages } from '../src/pdf.js';
+import { applicationPdf, layoutPages, makePdf } from './helpers/pdf.js';
 
 const RESUME = `# Jane Doe
 Senior Backend Engineer | jane.doe@example.com | +49 151 2345 6789 | linkedin.com/in/janedoe
@@ -154,5 +154,51 @@ describe('layout signals', () => {
     const l = /** @type {NonNullable<typeof doc.layout>} */ (doc.layout);
     assert.equal(l.pages, 2);
     assert.ok(l.last_page_fill > 0 && l.last_page_fill < 1);
+  });
+});
+
+describe('scanned pages', () => {
+  // A 40x30 image: left half black, right half white.
+  const width = 40;
+  const height = 30;
+  const rgb = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = width / 2; x < width; x++) {
+      rgb.fill(255, (y * width + x) * 3, (y * width + x) * 3 + 3);
+    }
+  }
+  /** @type {string} */
+  let file;
+  /** @type {Awaited<ReturnType<typeof pdfToText>>} */
+  let doc;
+  before(async () => {
+    file = path.join(dir, 'scanned.pdf');
+    const pages = [
+      ...layoutPages(RESUME, 'Resume/CV: cv.pdf'),
+      ...layoutPages('', 'Cover Letter: scan.pdf'),
+      ...layoutPages(QUESTIONNAIRE, 'Prescreening Questions'),
+      ...layoutPages('', null),
+    ];
+    // The cover letter and the unlabelled page after the questionnaire are scans.
+    await writeFile(file, makePdf(pages, [null, { width, height, rgb }, null, { width, height, rgb }]));
+    doc = await pdfToText(file);
+  });
+
+  test('flags image-only resume and cover-letter pages, never questionnaire pages', () => {
+    assert.deepEqual(doc.coverLetterPages, [2]);
+    assert.deepEqual(doc.scannedPages, [2]);
+    assert.deepEqual(Object.keys(doc.pageTexts).map(Number), [1, 2]);
+  });
+
+  test('extracts the page image as PNG, scaled to the maximum size', async () => {
+    const [img] = await pageImages(file, [2], 20);
+    assert.equal(img.n, 2);
+    assert.deepEqual([...img.png.subarray(1, 4)], [...Buffer.from('PNG')]);
+    assert.equal(img.png.readUInt32BE(16), 20);
+    assert.equal(img.png.readUInt32BE(20), 15);
+  });
+
+  test('joins page texts in page order', () => {
+    assert.equal(joinPages({ 1: 'one', 2: 'two' }, [2, 1]), 'two\n\none');
   });
 });

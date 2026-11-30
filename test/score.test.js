@@ -5,6 +5,7 @@ import {
   capRecommendation,
   presentationScore,
   rankCandidates,
+  tieGroups,
   PRESENTATION_WEIGHTS,
 } from '../src/score.js';
 
@@ -173,23 +174,80 @@ describe('rankCandidates', () => {
   const c = (id, props) =>
     /** @type {any} */ ({ id, status: 'done', disqualified: false, score: 50, mustMet: 0, ...props });
 
-  test('orders by llmRank, then score, then must-haves met; disqualified and failed last', () => {
+  test('orders by score then must-haves met; disqualified and failed last', () => {
     const ranked = rankCandidates([
       c('failed', { status: 'error' }),
       c('dq', { disqualified: true, score: 99 }),
       c('low', { score: 40 }),
       c('tieMoreMust', { score: 60, mustMet: 3 }),
       c('tie', { score: 60, mustMet: 2 }),
-      c('reranked2', { llmRank: 2, score: 70 }),
-      c('reranked1', { llmRank: 1, score: 65 }),
+      c('top', { score: 70 }),
     ]);
     assert.deepEqual(
       ranked.map((x) => x.id),
-      ['reranked1', 'reranked2', 'tieMoreMust', 'tie', 'low', 'dq', 'failed'],
+      ['top', 'tieMoreMust', 'tie', 'low', 'dq', 'failed'],
     );
     assert.deepEqual(
       ranked.map((x) => x.rank),
-      [1, 2, 3, 4, 5, 6, null],
+      [1, 2, 3, 4, 5, null],
+    );
+  });
+
+  test('orders a tie-break group by its positions, at the group top score, and keeps the score rank', () => {
+    /** @param {number} group @param {number} anchor @param {number} position */
+    const tb = (group, anchor, position) => ({ group, anchor, position, size: 2, margin: 3, rationale: '' });
+    const ranked = rankCandidates([
+      c('above', { score: 90 }),
+      c('a', { score: 80, tieBreak: tb(0, 80, 2) }),
+      c('b', { score: 78, tieBreak: tb(0, 80, 1) }),
+      c('ratedNo', { score: 79 }),
+      c('below', { score: 70 }),
+    ]);
+    assert.deepEqual(
+      ranked.map((x) => x.id),
+      ['above', 'b', 'a', 'ratedNo', 'below'],
+    );
+    assert.deepEqual(
+      ranked.map((x) => x.scoreRank),
+      [1, 4, 2, 3, 5],
+    );
+  });
+});
+
+describe('tieGroups', () => {
+  /** @param {string} id @param {number} score @param {object} [props] */
+  const c = (id, score, props = {}) =>
+    /** @type {any} */ ({ id, status: 'done', score, evaluation: { recommendation: 'yes' }, ...props });
+
+  test('groups qualified candidates within the margin of the group top score', () => {
+    const groups = tieGroups([c('a', 90), c('b', 88), c('c', 86.5), c('d', 80), c('e', 79), c('f', 60)], 3);
+    assert.deepEqual(
+      groups.map((g) => g.map((x) => x.id)),
+      [
+        ['a', 'b'],
+        ['d', 'e'],
+      ],
+    );
+  });
+
+  test('leaves out disqualified, failed and "no" candidates', () => {
+    const groups = tieGroups(
+      [
+        c('a', 90),
+        c('no', 90, { evaluation: { recommendation: 'no' } }),
+        c('dq', 90, { disqualified: true }),
+        c('err', 90, { status: 'error' }),
+      ],
+      3,
+    );
+    assert.deepEqual(groups, []);
+  });
+
+  test('splits groups larger than the maximum size', () => {
+    const groups = tieGroups([c('a', 80), c('b', 80), c('c', 80), c('d', 80), c('e', 80)], 3, 2);
+    assert.deepEqual(
+      groups.map((g) => g.length),
+      [2, 2],
     );
   });
 });
