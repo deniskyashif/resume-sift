@@ -266,6 +266,43 @@ dialog.modal p {
   line-height: 1.5;
   white-space: pre-line;
 }
+dialog.folder-picker {
+  width: min(520px, calc(100vw - 32px));
+}
+.folder-path {
+  margin-bottom: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.folder-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.folder-list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.folder-list button:hover {
+  background: var(--border);
+}
+.folder-list li.muted {
+  padding: 8px 12px;
+}
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -1035,4 +1072,7 @@ a:focus-visible,
   .icon-btn {
     opacity: 1;
   }
+}
+.folder-row {
+  max-width: 560px;
 }

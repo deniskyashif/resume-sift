@@ -16,17 +16,83 @@ import { useKeys, useRowCursor, focusInput } from './keys.js';
 /** @typedef {import('../../src/types.js').AppConfig} AppConfig */
 /** @typedef {import('../../src/types.js').RunSummary} RunSummary */
 
+const LAST_FOLDER_KEY = 'lastFolder';
+
+/**
+ * Modal that browses the server's folders and returns the chosen one.
+ * @param {{ start: string, onPick: (path: string) => void, onClose: () => void }} props
+ */
+function FolderPicker({ start, onPick, onClose }) {
+  const dialogRef = useRef(/** @type {HTMLDialogElement | null} */ (null));
+  const [listing, setListing] = useState(
+    /** @type {{ path: string, parent: string | null, folders: string[], pdfs: number } | null} */ (null),
+  );
+  const [error, setError] = useState('');
+
+  /** @param {string} [target] */
+  async function load(target) {
+    try {
+      setListing(await api(`/api/browse?path=${encodeURIComponent(target || '')}`));
+      setError('');
+    } catch (err) {
+      if (target) {
+        return load();
+      }
+      setError(errorMessage(err));
+    }
+  }
+
+  useEffect(() => {
+    dialogRef.current?.showModal();
+    load(start);
+  }, []);
+
+  /** @param {string} name */
+  const child = (name) => `${listing?.path.replace(/[\\/]$/, '')}${listing?.path.includes('\\') ? '\\' : '/'}${name}`;
+
+  return html`<dialog class="modal folder-picker" ref=${dialogRef} onClose=${onClose}>
+    <h3>Choose a folder</h3>
+    <div class="folder-path" title=${listing?.path || ''}>${listing?.path || '…'}</div>
+    <ul class="folder-list">
+      ${listing?.parent && html`<li><button type="button" onClick=${() => load(listing.parent || undefined)}>↑ ..</button></li>`}
+      ${listing?.folders.map(
+        (name) => html`<li><button type="button" onClick=${() => load(child(name))}>📁 ${name}</button></li>`,
+      )}
+      ${listing && !listing.folders.length && html`<li class="muted small">No subfolders</li>`}
+    </ul>
+    ${error && html`<p style="color:var(--red)">${error}</p>`}
+    <div class="muted small" style="margin-bottom:14px">
+      ${listing ? `${listing.pdfs} PDF${listing.pdfs === 1 ? '' : 's'} in this folder` : ''}
+    </div>
+    <div class="modal-actions">
+      <button type="button" onClick=${() => dialogRef.current?.close()}>Cancel</button>
+      <button
+        type="button"
+        class="primary"
+        disabled=${!listing}
+        onClick=${() => {
+          onPick(/** @type {any} */ (listing).path);
+          dialogRef.current?.close();
+        }}
+      >
+        Select this folder
+      </button>
+    </div>
+  </dialog>`;
+}
+
 /** @param {{ config: AppConfig | null, nameRef: any, promptRef: any }} props */
 function NewRunForm({ config, nameRef, promptRef }) {
   const [source, setSource] = useState(/** @type {'folder' | 'upload'} */ ('folder'));
   const [folder, setFolder] = useState('');
+  const [picking, setPicking] = useState(false);
   const [files, setFiles] = useState(/** @type {File[]} */ ([]));
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (config) {
-      setFolder(config.defaultFolder);
+      setFolder(localStorage.getItem(LAST_FOLDER_KEY) || config.defaultFolder);
     }
   }, [config]);
 
@@ -45,6 +111,7 @@ function NewRunForm({ config, nameRef, promptRef }) {
         body.uploadId = await uploadFiles(files, setStatus);
       } else {
         body.folder = folder;
+        localStorage.setItem(LAST_FOLDER_KEY, folder);
       }
       setStatus('Starting…');
       const meta = await api('/api/runs', { method: 'POST', body: JSON.stringify(body) });
@@ -74,7 +141,7 @@ function NewRunForm({ config, nameRef, promptRef }) {
     <div class="row" style="margin-bottom:10px">
       <label class="check"
         ><input type="radio" name="source" checked=${source === 'folder'} onChange=${() => setSource('folder')} />
-        Server folder</label
+        Folder</label
       >
       <label class="check"
         ><input type="radio" name="source" checked=${source === 'upload'} onChange=${() => setSource('upload')} />
@@ -83,11 +150,19 @@ function NewRunForm({ config, nameRef, promptRef }) {
     </div>
     ${
       source === 'folder'
-        ? html`<input
-            type="text"
-            value=${folder}
-            onInput=${(/** @type {Event} */ e) => setFolder(/** @type {HTMLInputElement} */ (e.currentTarget).value)}
-          />`
+        ? html`<div class="row folder-row">
+              <input
+                type="text"
+                style="flex:1;min-width:0"
+                value=${folder}
+                onInput=${(/** @type {Event} */ e) => setFolder(/** @type {HTMLInputElement} */ (e.currentTarget).value)}
+              />
+              <button type="button" onClick=${() => setPicking(true)}>Browse…</button>
+            </div>
+            ${
+              picking &&
+              html`<${FolderPicker} start=${folder} onPick=${setFolder} onClose=${() => setPicking(false)} />`
+            }`
         : html`<${Dropzone} onFiles=${setFiles} count=${files.length} />`
     }
     <div class="row" style="margin-top:16px">
