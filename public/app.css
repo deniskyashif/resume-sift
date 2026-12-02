@@ -2,16 +2,25 @@
   --bg: #f6f7fb;
   --panel: #fff;
   --text: #1d2433;
-  --muted: #6b7385;
+  --muted: #5b6478;
   --border: #e3e6ee;
   --primary: #4f46e5;
   --primary-soft: #eef0ff;
-  --green: #16a34a;
+  --green: #15803d;
   --green-soft: #e8f7ee;
-  --amber: #d97706;
+  --amber: #b45309;
   --amber-soft: #fff5e1;
-  --red: #dc2626;
+  --red: #b91c1c;
   --red-soft: #fdecec;
+  --blue: #2563eb;
+  --blue-soft: #eaf4ff;
+  --ink: #111827;
+  --text-2: #374151;
+  --text-3: #4b5563;
+  --hover: #fafbff;
+  --subtle: #f8f9fc;
+  --chip-bg: #f1f3f8;
+  --track: #eef0f5;
   --radius: 10px;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.06);
 }
@@ -63,7 +72,7 @@ h3 {
 }
 
 header.top {
-  background: #111827;
+  background: var(--ink);
   color: #fff;
   padding: 12px 24px;
   display: flex;
@@ -176,7 +185,7 @@ select {
   border: 1px solid var(--border);
   border-radius: 8px;
   font: inherit;
-  background: #fff;
+  background: var(--panel);
 }
 textarea {
   min-height: 200px;
@@ -199,7 +208,7 @@ button,
   padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--panel);
   color: var(--text);
   font: inherit;
   font-weight: 600;
@@ -311,7 +320,7 @@ th.sorted.asc::after {
   content: ' ▴';
 }
 tbody tr:hover {
-  background: #fafbff;
+  background: var(--hover);
 }
 tr.dq {
   opacity: 0.6;
@@ -327,7 +336,7 @@ tr.dq {
   max-width: 520px;
 }
 .cand-table .cand-cell .brief {
-  color: #4b5563;
+  color: var(--text-3);
   margin-top: 4px;
 }
 .cand-table .review-cell {
@@ -336,7 +345,7 @@ tr.dq {
 }
 .cand-table .review-cell .clamp-2 {
   margin-top: 4px;
-  color: #374151;
+  color: var(--text-2);
 }
 .clamp-1,
 .clamp-2 {
@@ -355,8 +364,8 @@ tr.dq {
   display: inline-block;
   padding: 1px 8px;
   border-radius: 999px;
-  background: #f1f3f8;
-  color: #374151;
+  background: var(--chip-bg);
+  color: var(--text-2);
   font-size: 12px;
   margin: 2px 4px 2px 0;
   white-space: nowrap;
@@ -374,8 +383,8 @@ tr.dq {
   color: var(--green);
 }
 .badge.yes {
-  background: #eaf4ff;
-  color: #2563eb;
+  background: var(--blue-soft);
+  color: var(--blue);
 }
 .badge.maybe {
   background: var(--amber-soft);
@@ -428,7 +437,7 @@ tr.dq {
 .scorebar .bar {
   flex: 1;
   height: 8px;
-  background: #eef0f5;
+  background: var(--track);
   border-radius: 99px;
   overflow: hidden;
 }
@@ -450,14 +459,14 @@ tr.dq {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: conic-gradient(var(--c) calc(var(--p) * 1%), #eef0f5 0);
+  background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--track) 0);
   flex-shrink: 0;
 }
 .ring > span {
   width: 74px;
   height: 74px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--panel);
   display: grid;
   place-items: center;
   font-size: 22px;
@@ -466,7 +475,7 @@ tr.dq {
 
 .progress {
   height: 10px;
-  background: #eef0f5;
+  background: var(--track);
   border-radius: 99px;
   overflow: hidden;
 }
@@ -560,9 +569,9 @@ ul.bullets li {
 .crit blockquote {
   margin: 6px 0 0;
   padding: 6px 10px;
-  background: #f8f9fc;
+  background: var(--subtle);
   border-left: 3px solid var(--border);
-  color: #374151;
+  color: var(--text-2);
   font-style: italic;
 }
 .weight {
@@ -606,7 +615,7 @@ ul.bullets li {
   height: 100%;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: #fff;
+  background: var(--panel);
 }
 @media (max-width: 1100px) {
   .split {
@@ -785,7 +794,7 @@ ul.bullets li {
   position: absolute;
   left: 24px;
   white-space: nowrap;
-  background: #111827;
+  background: var(--ink);
   color: #fff;
   font-size: 12px;
   padding: 2px 8px;
@@ -818,8 +827,8 @@ kbd {
     SFMono-Regular,
     Menlo,
     monospace;
-  background: #fff;
-  color: #111827;
+  background: var(--panel);
+  color: var(--ink);
   border: 1px solid var(--border);
   border-bottom-width: 2px;
   border-radius: 4px;
@@ -834,14 +843,14 @@ kbd {
   flex-wrap: wrap;
   gap: 4px 16px;
   padding: 6px 16px;
-  background: #111827;
+  background: var(--ink);
   color: #d1d5db;
   font-size: 12px;
 }
 .kb-hints kbd {
-  background: #374151;
+  background: var(--text-2);
   color: #fff;
-  border-color: #4b5563;
+  border-color: var(--text-3);
 }
 body {
   padding-bottom: 36px;
@@ -858,7 +867,7 @@ body {
   display: none;
 }
 .kb-help-box {
-  background: #fff;
+  background: var(--panel);
   border-radius: var(--radius);
   padding: 20px 24px;
   max-height: 80vh;
@@ -894,8 +903,8 @@ tr.kb-cur > td:first-child {
   color: var(--primary);
 }
 .badge.kind-code {
-  background: #eef1f5;
-  color: #374151;
+  background: var(--track);
+  color: var(--text-2);
 }
 .how-table td {
   vertical-align: top;
@@ -909,4 +918,74 @@ tr.kb-cur > td:first-child {
   border-radius: 8px;
   padding: 10px 14px;
   overflow-x: auto;
+}
+
+.list-head {
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.list-head h2 {
+  margin: 0;
+}
+.list-filters input,
+.list-filters select {
+  width: auto;
+  min-width: 180px;
+}
+td.nowrap {
+  white-space: nowrap;
+}
+.score-chip {
+  background: color-mix(in srgb, var(--chip) 7%, var(--panel));
+}
+.score-chip b {
+  color: color-mix(in srgb, var(--chip) 80%, #000);
+}
+.progress {
+  width: 80px;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--green);
+}
+.progress.partial span {
+  background: var(--amber);
+}
+.icon-btn {
+  padding: 4px 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.run-row:hover .icon-btn,
+.run-row.kb-cur .icon-btn,
+.icon-btn:focus-visible {
+  opacity: 1;
+}
+.icon-btn:hover:not(:disabled) {
+  color: var(--red);
+  background: var(--red-soft);
+}
+.show-more {
+  text-align: center;
+  margin-top: 12px;
+}
+button:focus-visible,
+a:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (hover: none) {
+  .icon-btn {
+    opacity: 1;
+  }
 }

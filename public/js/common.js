@@ -44,7 +44,7 @@ export function scoreColor(score) {
     return 'var(--green)';
   }
   if (score >= 55) {
-    return '#2563eb';
+    return 'var(--blue)';
   }
   if (score >= 40) {
     return 'var(--amber)';

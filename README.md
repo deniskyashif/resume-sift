@@ -94,6 +94,14 @@ Before an analysis starts, the rubric review shows an estimate of model calls an
 
 The main screens support keyboard shortcuts for common actions, including navigating analyses and candidates, switching tabs, and recording review decisions. Press `?` on any screen to see the shortcuts available there. Shortcuts pause while you're typing in a field.
 
+## Responsible use
+
+ResumeSift is provided as is, without warranty. Its scores and rankings come from an AI model, can be wrong or biased, and are an aid to a human reviewer, not a hiring decision. You are responsible for complying with the employment, anti-discrimination, AI and data-protection laws that apply to you, and for having a lawful basis to process candidates' data. See [DISCLAIMER.md](DISCLAIMER.md) for details.
+
+## License
+
+Copyright (c) 2026 Denis Kyashif. Licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). If you modify ResumeSift and offer it to others over a network, you must make your modified source available to them under the same license.
+
 ## Documentation
 
 - [Evaluation methodology](doc/METHODOLOGY.md): segmentation, evidence rules, scoring, ranking and caching.

@@ -108,13 +108,33 @@ function RunStatus({ r }) {
   return html`<span class="badge strong_yes">Done</span>`;
 }
 
+/** @param {string} iso */
+function relativeTime(iso) {
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) {
+    return 'just now';
+  }
+  if (mins < 60) {
+    return `${mins}m ago`;
+  }
+  const hours = Math.round(mins / 60);
+  if (hours < 24) {
+    return `${hours}h ago`;
+  }
+  const days = Math.round(hours / 24);
+  return days < 30 ? `${days}d ago` : fmtDate(iso);
+}
+
+/** @param {RunSummary} r */
+const isPartial = (r) => r.total > 0 && r.analyzed < r.total;
+
 /** @param {{ runs: RunSummary[] | null, cur: string | null, onDelete: (id: string) => void }} props */
 function RunList({ runs, cur, onDelete }) {
   if (!runs) {
     return html`<div class="empty">Loading…</div>`;
   }
   if (!runs.length) {
-    return html`<div class="empty">No analyses yet.</div>`;
+    return html`<div class="empty">No analyses found.</div>`;
   }
   return html`<table>
     <thead>
@@ -130,19 +150,38 @@ function RunList({ runs, cur, onDelete }) {
     <tbody>
       ${runs.map(
         (r) =>
-          html`<tr key=${r.id} data-id=${r.id} class=${cur === r.id ? 'kb-cur' : ''}>
+          html`<tr key=${r.id} data-id=${r.id} class=${'run-row' + (cur === r.id ? ' kb-cur' : '')}>
             <td>
               <a href=${runUrl(r.id)}><b>${r.name || r.title || 'Untitled'}</b></a>
               ${r.name && r.title && html`<div class="small muted">${r.title}</div>`}
             </td>
-            <td class="muted">${fmtDate(r.createdAt)}</td>
+            <td class="muted nowrap" title=${fmtDate(r.createdAt)}>${relativeTime(r.createdAt)}</td>
             <td><${RunStatus} r=${r} /></td>
-            <td>${r.analyzed}/${r.total}</td>
             <td>
-              ${r.top.map((t) => html`<span class="tag">${t.name} <b style=${{ color: scoreColor(t.score) }}>${Math.round(t.score)}</b></span>`)}
+              <div class="progress-label">${r.analyzed}/${r.total}</div>
+              <div class=${'progress' + (isPartial(r) ? ' partial' : '')}>
+                <span style=${{ width: `${r.total ? Math.round((r.analyzed / r.total) * 100) : 0}%` }}></span>
+              </div>
+            </td>
+            <td>
+              ${[...r.top]
+                .sort((x, y) => y.score - x.score)
+                .map(
+                  (t) =>
+                    html`<span class="tag score-chip" style=${{ '--chip': scoreColor(t.score) }}
+                      >${t.name} <b>${Math.round(t.score)}</b></span
+                    >`,
+                )}
             </td>
             <td style="text-align:right">
-              <button class="danger small" onClick=${() => onDelete(r.id)}>Delete</button>
+              <button
+                class="icon-btn"
+                title="Delete analysis"
+                aria-label="Delete analysis"
+                onClick=${() => onDelete(r.id)}
+              >
+                ✕
+              </button>
             </td>
           </tr>`,
       )}
@@ -150,12 +189,25 @@ function RunList({ runs, cur, onDelete }) {
   </table>`;
 }
 
+const PAGE_SIZE = 10;
+
 function App() {
   const [config, setConfig] = useState(/** @type {AppConfig | null} */ (null));
   const [runs, setRuns] = useState(/** @type {RunSummary[] | null} */ (null));
   const nameRef = useRef(/** @type {HTMLInputElement | null} */ (null));
   const promptRef = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
-  const cursor = useRowCursor((runs || []).map((r) => r.id));
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [showAll, setShowAll] = useState(false);
+  const filtered = (runs || []).filter((r) => {
+    if (statusFilter !== 'all' && r.status !== statusFilter) {
+      return false;
+    }
+    const q = query.trim().toLowerCase();
+    return !q || `${r.name || ''} ${r.title || ''}`.toLowerCase().includes(q);
+  });
+  const visible = showAll || query || statusFilter !== 'all' ? filtered : filtered.slice(0, PAGE_SIZE);
+  const cursor = useRowCursor(visible.map((r) => r.id));
 
   const loadRuns = () => api('/api/runs').then(setRuns);
   useEffect(() => {
@@ -221,8 +273,39 @@ function App() {
         <${NewRunForm} config=${config} nameRef=${nameRef} promptRef=${promptRef} />
       </section>
       <section class="panel">
-        <h2>Previous analyses</h2>
-        <${RunList} runs=${runs} cur=${cursor.current()} onDelete=${deleteRun} />
+        <div class="row list-head">
+          <h2>Previous analyses</h2>
+          <div class="row list-filters">
+            <input
+              type="search"
+              placeholder="Search analyses…"
+              aria-label="Search analyses"
+              value=${query}
+              onInput=${(/** @type {Event} */ e) => setQuery(/** @type {HTMLInputElement} */ (e.currentTarget).value)}
+            />
+            <select
+              aria-label="Filter by status"
+              value=${statusFilter}
+              onChange=${(/** @type {Event} */ e) => setStatusFilter(/** @type {HTMLSelectElement} */ (e.currentTarget).value)}
+            >
+              <option value="all">All statuses</option>
+              <option value="done">Done</option>
+              <option value="running">Running</option>
+              <option value="review">Review rubric</option>
+              <option value="stopped">Paused</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="error">Error</option>
+            </select>
+          </div>
+        </div>
+        <${RunList} runs=${runs && visible} cur=${cursor.current()} onDelete=${deleteRun} />
+        ${
+          runs && !showAll && !query && statusFilter === 'all' && filtered.length > PAGE_SIZE
+            ? html`<div class="show-more">
+                <button onClick=${() => setShowAll(true)}>Show all ${filtered.length} analyses</button>
+              </div>`
+            : null
+        }
       </section>
     </main>
   `;
