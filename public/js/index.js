@@ -10,13 +10,71 @@ import {
   uploadFiles,
   showAlert,
   showConfirm,
+  showToast,
 } from './common.js';
 import { useKeys, useRowCursor, focusInput } from './keys.js';
 
 /** @typedef {import('../../src/types.js').AppConfig} AppConfig */
 /** @typedef {import('../../src/types.js').RunSummary} RunSummary */
+/** @typedef {import('../../src/types.js').RunMeta} RunMeta */
+/**
+ * @typedef {{
+ *   path: string,
+ *   parent: string | null,
+ *   folders: string[],
+ *   pdfs: number,
+ *   files?: string[],
+ *   counts?: Record<string, number>,
+ *   shortcuts?: { label: string, path: string }[],
+ * }} Listing
+ */
+/**
+ * @typedef {{
+ *   state: 'idle' | 'checking' | 'ok' | 'missing' | 'empty',
+ *   pdfs?: number,
+ * }} FolderCheck
+ */
 
 const LAST_FOLDER_KEY = 'lastFolder';
+const DRAFT_KEY = 'newRunDraft';
+const DRAFT_SAVE_MS = 300;
+const FOLDER_CHECK_MS = 400;
+
+const TEMPLATE = `Position: 
+
+Must have:
+- 
+
+Nice to have:
+- 
+
+Dealbreakers:
+- 
+`;
+
+/** Folders created for uploaded PDFs live in the app's data/uploads/<id> folder. */
+const isUploadFolder = (/** @type {string} */ dir) => /[\\/]uploads[\\/][^\\/]+[\\/]?$/.test(dir);
+
+/** @returns {{ name: string, prompt: string } | null} */
+function readDraft() {
+  try {
+    return JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** @param {{ name: string, prompt: string }} draft */
+function saveDraft(draft) {
+  if (!draft.name && !draft.prompt) {
+    localStorage.removeItem(DRAFT_KEY);
+  } else {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  }
+}
+
+/** @param {number} n */
+const pdfLabel = (n) => `${n} PDF${n === 1 ? '' : 's'}`;
 
 /**
  * Modal that browses the server's folders and returns the chosen one.
@@ -24,18 +82,23 @@ const LAST_FOLDER_KEY = 'lastFolder';
  */
 function FolderPicker({ start, onPick, onClose }) {
   const dialogRef = useRef(/** @type {HTMLDialogElement | null} */ (null));
-  const [listing, setListing] = useState(
-    /** @type {{ path: string, parent: string | null, folders: string[], pdfs: number } | null} */ (null),
-  );
+  const [listing, setListing] = useState(/** @type {Listing | null} */ (null));
+  const [pathInput, setPathInput] = useState('');
   const [error, setError] = useState('');
 
-  /** @param {string} [target] */
-  async function load(target) {
+  /**
+   * @param {string} [target]
+   * @param {boolean} [fallback] Load the default folder when the target cannot be read.
+   */
+  async function load(target, fallback = true) {
     try {
-      setListing(await api(`/api/browse?path=${encodeURIComponent(target || '')}`));
+      /** @type {Listing} */
+      const next = await api(`/api/browse?path=${encodeURIComponent(target || '')}`);
+      setListing(next);
+      setPathInput(next.path);
       setError('');
     } catch (err) {
-      if (target) {
+      if (target && fallback) {
         return load();
       }
       setError(errorMessage(err));
@@ -50,19 +113,63 @@ function FolderPicker({ start, onPick, onClose }) {
   /** @param {string} name */
   const child = (name) => `${listing?.path.replace(/[\\/]$/, '')}${listing?.path.includes('\\') ? '\\' : '/'}${name}`;
 
+  /** @param {KeyboardEvent} e */
+  function onPathKey(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      load(pathInput.trim(), false);
+    }
+  }
+
   return html`<dialog class="modal folder-picker" ref=${dialogRef} onClose=${onClose}>
     <h3>Choose a folder</h3>
-    <div class="folder-path" title=${listing?.path || ''}>${listing?.path || '…'}</div>
+    ${
+      listing?.shortcuts?.length
+        ? html`<div class="row folder-shortcuts">
+            ${listing.shortcuts.map(
+              (s) =>
+                html`<button type="button" class="small" title=${s.path} onClick=${() => load(s.path)}>
+                  ${s.label}
+                </button>`,
+            )}
+          </div>`
+        : null
+    }
+    <input
+      type="text"
+      class="folder-path-input"
+      aria-label="Folder path (press Enter to open)"
+      value=${pathInput}
+      placeholder="…"
+      onInput=${(/** @type {Event} */ e) => setPathInput(/** @type {HTMLInputElement} */ (e.currentTarget).value)}
+      onKeyDown=${onPathKey}
+    />
     <ul class="folder-list">
-      ${listing?.parent && html`<li><button type="button" onClick=${() => load(listing.parent || undefined)}>↑ ..</button></li>`}
-      ${listing?.folders.map(
-        (name) => html`<li><button type="button" onClick=${() => load(child(name))}>📁 ${name}</button></li>`,
-      )}
-      ${listing && !listing.folders.length && html`<li class="muted small">No subfolders</li>`}
+      ${
+        listing?.parent &&
+        html`<li>
+          <button type="button" onClick=${() => load(listing.parent || undefined)}>↑ ..</button>
+        </li>`
+      }
+      ${listing?.folders.map((name) => {
+        const n = listing.counts?.[name];
+        return html`<li>
+          <button type="button" onClick=${() => load(child(name))}>
+            📁 ${name} ${n ? html`<span class="muted small folder-count">${pdfLabel(n)}</span>` : null}
+          </button>
+        </li>`;
+      })}
+      ${listing?.files?.map((name) => html`<li class="folder-file muted small" title=${name}>📄 ${name}</li>`)}
+      ${
+        listing &&
+        !listing.folders.length &&
+        !listing.files?.length &&
+        html`<li class="muted small">No subfolders or PDFs</li>`
+      }
     </ul>
-    ${error && html`<p style="color:var(--red)">${error}</p>`}
+    ${error && html`<p style="color:var(--red)" role="alert">${error}</p>`}
     <div class="muted small" style="margin-bottom:14px">
-      ${listing ? `${listing.pdfs} PDF${listing.pdfs === 1 ? '' : 's'} in this folder` : ''}
+      ${listing ? `${pdfLabel(listing.pdfs)} in this folder` : ''}
     </div>
     <div class="modal-actions">
       <button type="button" onClick=${() => dialogRef.current?.close()}>Cancel</button>
@@ -71,7 +178,7 @@ function FolderPicker({ start, onPick, onClose }) {
         class="primary"
         disabled=${!listing}
         onClick=${() => {
-          onPick(/** @type {any} */ (listing).path);
+          onPick(/** @type {Listing} */ (listing).path);
           dialogRef.current?.close();
         }}
       >
@@ -81,20 +188,150 @@ function FolderPicker({ start, onPick, onClose }) {
   </dialog>`;
 }
 
-/** @param {{ config: AppConfig | null, nameRef: any, promptRef: any }} props */
-function NewRunForm({ config, nameRef, promptRef }) {
-  const [source, setSource] = useState(/** @type {'folder' | 'upload'} */ ('folder'));
+/** @param {{ check: FolderCheck }} props */
+function FolderStatus({ check }) {
+  if (check.state === 'checking') {
+    return html`<span class="muted small folder-status">Checking…</span>`;
+  }
+  if (check.state === 'ok') {
+    return html`<span class="small folder-status ok">✓ ${pdfLabel(check.pdfs || 0)} found</span>`;
+  }
+  if (check.state === 'missing') {
+    return html`<span class="small folder-status bad">Folder not found</span>`;
+  }
+  if (check.state === 'empty') {
+    return html`<span class="small folder-status bad">No PDFs in this folder</span>`;
+  }
+  return null;
+}
+
+/**
+ * @param {{
+ *   config: AppConfig | null,
+ *   runs: RunSummary[] | null,
+ *   nameRef: any,
+ *   promptRef: any,
+ * }} props
+ */
+function NewRunForm({ config, runs, nameRef, promptRef }) {
+  const [source, setSource] = useState(
+    /** @type {'folder' | 'upload'} */ (localStorage.getItem(LAST_FOLDER_KEY) ? 'folder' : 'upload'),
+  );
   const [folder, setFolder] = useState('');
+  const [check, setCheck] = useState(/** @type {FolderCheck} */ ({ state: 'idle' }));
   const [picking, setPicking] = useState(false);
   const [files, setFiles] = useState(/** @type {File[]} */ ([]));
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reuse, setReuse] = useState('');
+  const saveTimer = useRef(/** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined));
+
+  /**
+   * Copies requirements (and folder, unless it was an upload) from an earlier run.
+   * @param {string} id
+   * @param {boolean} copyName
+   */
+  async function copyFromRun(id, copyName) {
+    try {
+      /** @type {{ meta: RunMeta }} */
+      const { meta } = await api(`/api/runs/${encodeURIComponent(id)}`);
+      promptRef.current.value = meta.jobPrompt || '';
+      if (copyName) {
+        const base = meta.name || meta.title;
+        nameRef.current.value = base ? `${base} (copy)` : '';
+      }
+      if (meta.folder && !isUploadFolder(meta.folder)) {
+        setSource('folder');
+        setFolder(meta.folder);
+      }
+      persistDraft();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   useEffect(() => {
-    if (config) {
+    const from = new URLSearchParams(location.search).get('from');
+    if (from) {
+      copyFromRun(from, true);
+      return;
+    }
+    const draft = readDraft();
+    if (draft) {
+      nameRef.current.value = draft.name || '';
+      promptRef.current.value = draft.prompt || '';
+    }
+  }, []);
+
+  useEffect(() => {
+    if (config && !folder) {
       setFolder(localStorage.getItem(LAST_FOLDER_KEY) || config.defaultFolder);
     }
   }, [config]);
+
+  useEffect(() => {
+    if (source !== 'folder' || !folder.trim()) {
+      setCheck({ state: 'idle' });
+      return;
+    }
+    setCheck({ state: 'checking' });
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        /** @type {Listing} */
+        const listing = await api(`/api/browse?path=${encodeURIComponent(folder.trim())}`);
+        if (!cancelled) {
+          setCheck(listing.pdfs ? { state: 'ok', pdfs: listing.pdfs } : { state: 'empty' });
+        }
+      } catch {
+        if (!cancelled) {
+          setCheck({ state: 'missing' });
+        }
+      }
+    }, FOLDER_CHECK_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [source, folder]);
+
+  function persistDraft() {
+    saveDraft({
+      name: nameRef.current?.value || '',
+      prompt: promptRef.current?.value || '',
+    });
+  }
+
+  function scheduleDraft() {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(persistDraft, DRAFT_SAVE_MS);
+  }
+
+  async function insertTemplate() {
+    const el = promptRef.current;
+    if (el.value.trim()) {
+      const ok = await showConfirm('Your current requirements will be replaced with an empty template.', {
+        title: 'Replace requirements?',
+        confirmLabel: 'Replace',
+      });
+      if (!ok) {
+        return;
+      }
+    }
+    el.value = TEMPLATE;
+    persistDraft();
+    focusInput(el);
+  }
+
+  /** @param {Event} e */
+  function onReuse(e) {
+    const id = /** @type {HTMLSelectElement} */ (e.currentTarget).value;
+    setReuse(id);
+    if (id) {
+      copyFromRun(id, false).then(() => setReuse(''));
+    }
+  }
 
   /** @param {SubmitEvent} e */
   async function submit(e) {
@@ -103,7 +340,10 @@ function NewRunForm({ config, nameRef, promptRef }) {
     setError('');
     try {
       /** @type {{ jobPrompt: string, name: string, uploadId?: string, folder?: string }} */
-      const body = { jobPrompt: promptRef.current.value, name: nameRef.current.value };
+      const body = {
+        jobPrompt: promptRef.current.value,
+        name: nameRef.current.value,
+      };
       if (source === 'upload') {
         if (!files.length) {
           throw new Error('Select at least one PDF');
@@ -111,10 +351,14 @@ function NewRunForm({ config, nameRef, promptRef }) {
         body.uploadId = await uploadFiles(files, setStatus);
       } else {
         body.folder = folder;
-        localStorage.setItem(LAST_FOLDER_KEY, folder);
       }
       setStatus('Starting…');
       const meta = await api('/api/runs', { method: 'POST', body: JSON.stringify(body) });
+      if (source === 'folder') {
+        localStorage.setItem(LAST_FOLDER_KEY, folder);
+      }
+      clearTimeout(saveTimer.current);
+      localStorage.removeItem(DRAFT_KEY);
       location.href = runUrl(meta.id);
     } catch (err) {
       setStatus('');
@@ -123,19 +367,50 @@ function NewRunForm({ config, nameRef, promptRef }) {
     }
   }
 
+  const folderInvalid = source === 'folder' && (check.state === 'missing' || check.state === 'empty');
+  const reusable = (runs || []).filter((r) => r.status !== 'running');
+
   return html`<form onSubmit=${submit}>
     <div style="margin-bottom:14px">
       <label for="name">Run name <span class="muted small">(optional)</span></label>
-      <input type="text" id="name" ref=${nameRef} placeholder="e.g. Senior Backend Engineer – Q1 hiring" />
+      <input
+        type="text"
+        id="name"
+        ref=${nameRef}
+        placeholder="e.g. Senior Backend Engineer – Q1 hiring"
+        onInput=${scheduleDraft}
+      />
     </div>
     <div style="margin-bottom:14px">
-      <label for="prompt">Position requirements</label>
+      <div class="row prompt-head">
+        <label for="prompt">Position requirements</label>
+        <div class="row prompt-tools">
+          <button type="button" class="small" onClick=${insertTemplate}>Insert template</button>
+          ${
+            reusable.length
+              ? html`<select
+                  aria-label="Reuse requirements from a previous analysis"
+                  value=${reuse}
+                  onChange=${onReuse}
+                >
+                  <option value="">Reuse from…</option>
+                  ${reusable.map((r) => html`<option value=${r.id}>${r.name || r.title || 'Untitled'}</option>`)}
+                </select>`
+              : null
+          }
+        </div>
+      </div>
       <textarea
         id="prompt"
         ref=${promptRef}
         required
+        aria-describedby="prompt-hint"
+        onInput=${scheduleDraft}
         placeholder=${'We are hiring a Senior Backend Engineer...\nMust have:\n- 5+ years of experience with Python or Go\n- Experience designing distributed systems\nNice to have:\n- Kubernetes, AWS\n...'}
       ></textarea>
+      <div id="prompt-hint" class="muted small">
+        You'll review and edit the generated rubric before any resumes are scored.
+      </div>
     </div>
     <label>Resumes</label>
     <div class="row" style="margin-bottom:10px">
@@ -154,20 +429,30 @@ function NewRunForm({ config, nameRef, promptRef }) {
               <input
                 type="text"
                 style="flex:1;min-width:0"
+                aria-label="Resume folder"
+                aria-describedby="folder-status"
                 value=${folder}
                 onInput=${(/** @type {Event} */ e) => setFolder(/** @type {HTMLInputElement} */ (e.currentTarget).value)}
               />
               <button type="button" onClick=${() => setPicking(true)}>Browse…</button>
             </div>
+            <div id="folder-status" aria-live="polite">
+              <${FolderStatus} check=${check} />
+            </div>
             ${
               picking &&
               html`<${FolderPicker} start=${folder} onPick=${setFolder} onClose=${() => setPicking(false)} />`
             }`
-        : html`<${Dropzone} onFiles=${setFiles} count=${files.length} />`
+        : html`<${Dropzone} onFiles=${setFiles} count=${files.length} />
+            <div class="muted small" style="margin-top:6px">
+              Uploaded files are copied into the app's local data folder on this computer.
+            </div>`
     }
     <div class="row" style="margin-top:16px">
-      <button class="primary" type="submit" disabled=${busy}>▶ Start analysis</button>
-      <span class="muted">${error ? html`<span style="color:var(--red)">${error}</span>` : status}</span>
+      <button class="primary" type="submit" disabled=${busy || folderInvalid}>▶ Start analysis</button>
+      <span class="muted" role="status" aria-live="polite">
+        ${error ? html`<span style="color:var(--red)" role="alert">${error}</span>` : status}
+      </span>
     </div>
   </form>`;
 }
@@ -178,7 +463,7 @@ function RunStatus({ r }) {
     return html`<span class="badge maybe">Running ${r.progress ? `${r.progress.done}/${r.progress.total}` : ''}</span>`;
   }
   if (r.status === 'review') {
-    return html`<span class="badge maybe" title="Rubric is waiting for your approval">Review rubric</span>`;
+    return html`<a class="review-link" href=${runUrl(r.id)} title="Rubric is waiting for your approval">Review →</a>`;
   }
   if (r.status === 'stopped') {
     return html`<span class="badge maybe" title=${r.interrupted ? 'Interrupted by server restart' : 'Paused'}
@@ -214,13 +499,30 @@ function relativeTime(iso) {
 /** @param {RunSummary} r */
 const isPartial = (r) => r.total > 0 && r.analyzed < r.total;
 
-/** @param {{ runs: RunSummary[] | null, cur: string | null, onDelete: (id: string) => void }} props */
-function RunList({ runs, cur, onDelete }) {
+/**
+ * @param {{
+ *   runs: RunSummary[] | null,
+ *   hasAny: boolean,
+ *   cur: string | null,
+ *   onDelete: (id: string) => void,
+ *   onClearFilters: () => void,
+ * }} props
+ */
+function RunList({ runs, hasAny, cur, onDelete, onClearFilters }) {
   if (!runs) {
     return html`<div class="empty">Loading…</div>`;
   }
+  if (!hasAny) {
+    return html`<div class="empty">
+      <p>Welcome! Describe a position in the form above and pick some resumes to run your first analysis.</p>
+      <p><a href="/how-it-works">How it works</a></p>
+    </div>`;
+  }
   if (!runs.length) {
-    return html`<div class="empty">No analyses found.</div>`;
+    return html`<div class="empty">
+      <p>No analyses match.</p>
+      <button type="button" onClick=${onClearFilters}>Clear filters</button>
+    </div>`;
   }
   return html`<table>
     <thead>
@@ -230,7 +532,7 @@ function RunList({ runs, cur, onDelete }) {
         <th>Status</th>
         <th>Candidates</th>
         <th>Top candidates</th>
-        <th></th>
+        <th><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody>
@@ -263,7 +565,7 @@ function RunList({ runs, cur, onDelete }) {
               <button
                 class="icon-btn"
                 title="Delete analysis"
-                aria-label="Delete analysis"
+                aria-label=${`Delete analysis ${r.name || r.title || ''}`.trim()}
                 onClick=${() => onDelete(r.id)}
               >
                 ✕
@@ -277,15 +579,32 @@ function RunList({ runs, cur, onDelete }) {
 
 const PAGE_SIZE = 10;
 
+/** Pending deletes that have not been sent yet (Undo window still open). */
+const pendingDeletes = new Set(/** @type {string[]} */ ([]));
+
+function flushPendingDeletes() {
+  for (const id of pendingDeletes) {
+    fetch(`/api/runs/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      keepalive: true,
+    });
+  }
+  pendingDeletes.clear();
+}
+
 function App() {
   const [config, setConfig] = useState(/** @type {AppConfig | null} */ (null));
   const [runs, setRuns] = useState(/** @type {RunSummary[] | null} */ (null));
+  const [hidden, setHidden] = useState(/** @type {Set<string>} */ (new Set()));
   const nameRef = useRef(/** @type {HTMLInputElement | null} */ (null));
   const promptRef = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [showAll, setShowAll] = useState(false);
-  const filtered = (runs || []).filter((r) => {
+  const live = (runs || [])
+    .filter((r) => !hidden.has(r.id))
+    .sort((a, b) => Number(b.status === 'review') - Number(a.status === 'review'));
+  const filtered = live.filter((r) => {
     if (statusFilter !== 'all' && r.status !== statusFilter) {
       return false;
     }
@@ -305,25 +624,54 @@ function App() {
       }
     });
     loadRuns();
+    addEventListener('pagehide', flushPendingDeletes);
+    return () => removeEventListener('pagehide', flushPendingDeletes);
   }, []);
+
+  /**
+   * @param {string} id
+   * @param {boolean} [on]
+   */
+  const setHiddenId = (id, on = true) =>
+    setHidden((prev) => {
+      const next = new Set(prev);
+      if (on) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
 
   /** @param {string} id */
   async function deleteRun(id) {
-    if (
-      !(await showConfirm('This cannot be undone.', {
-        title: 'Delete this analysis?',
-        confirmLabel: 'Delete',
-        danger: true,
-      }))
-    ) {
+    if (pendingDeletes.has(id)) {
+      return;
+    }
+    pendingDeletes.add(id);
+    setHiddenId(id);
+    const undone = await showToast('Analysis deleted', { action: 'Undo' });
+    if (!pendingDeletes.has(id)) {
+      // Already flushed on pagehide.
+      return;
+    }
+    pendingDeletes.delete(id);
+    if (undone) {
+      setHiddenId(id, false);
       return;
     }
     try {
       await api(`/api/runs/${id}`, { method: 'DELETE' });
-      loadRuns();
+      await loadRuns();
     } catch (err) {
+      setHiddenId(id, false);
       showAlert(errorMessage(err));
     }
+  }
+
+  function clearFilters() {
+    setQuery('');
+    setStatusFilter('all');
   }
 
   const open = () => {
@@ -362,7 +710,7 @@ function App() {
         <p class="muted">
           Describe the position and its requirements. Resumes will be scored against a rubric generated from this text.
         </p>
-        <${NewRunForm} config=${config} nameRef=${nameRef} promptRef=${promptRef} />
+        <${NewRunForm} config=${config} runs=${runs} nameRef=${nameRef} promptRef=${promptRef} />
       </section>
       <section class="panel">
         <div class="row list-head">
@@ -390,7 +738,13 @@ function App() {
             </select>
           </div>
         </div>
-        <${RunList} runs=${runs && visible} cur=${cursor.current()} onDelete=${deleteRun} />
+        <${RunList}
+          runs=${runs && visible}
+          hasAny=${live.length > 0}
+          cur=${cursor.current()}
+          onDelete=${deleteRun}
+          onClearFilters=${clearFilters}
+        />
         ${
           runs && !showAll && !query && statusFilter === 'all' && filtered.length > PAGE_SIZE
             ? html`<div class="show-more">

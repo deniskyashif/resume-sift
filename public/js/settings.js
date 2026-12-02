@@ -14,6 +14,9 @@ const SETUP = qs('setup') === '1';
  * @property {string} [placeholder]
  * @property {string} [hint]
  * @property {string} [step]
+ * @property {number} [min]
+ * @property {number} [max]
+ * @property {boolean} [integer]
  */
 
 /** @type {FieldDef[]} */
@@ -41,6 +44,10 @@ const ADVANCED = [
     name: 'concurrency',
     label: 'Concurrency',
     type: 'number',
+    step: '1',
+    min: 1,
+    max: 64,
+    integer: true,
     hint: 'How many resumes are analyzed at the same time (1-64). Lower it if you hit rate limits.',
   },
   {
@@ -48,6 +55,8 @@ const ADVANCED = [
     label: 'Tie margin',
     type: 'number',
     step: '0.5',
+    min: 0,
+    max: 10,
     hint: 'Candidates whose scores are within this many points (0-10) are compared side by side by the AI to order them. Candidates rated No or disqualified are never moved.',
   },
   {
@@ -55,6 +64,8 @@ const ADVANCED = [
     label: 'Presentation weight',
     type: 'number',
     step: '0.01',
+    min: 0,
+    max: 1,
     hint: 'Share of the score that comes from resume presentation (0-1).',
   },
   {
@@ -62,6 +73,7 @@ const ADVANCED = [
     label: 'Input price per 1M tokens',
     type: 'number',
     step: 'any',
+    min: 0,
     placeholder: 'e.g. 2.50',
     hint: "Optional, in your billing currency. Used for cost estimates; see your deployment's pricing in Azure.",
   },
@@ -70,6 +82,7 @@ const ADVANCED = [
     label: 'Output price per 1M tokens',
     type: 'number',
     step: 'any',
+    min: 0,
     placeholder: 'e.g. 10.00',
   },
 ];
@@ -77,12 +90,68 @@ const ADVANCED = [
 // Settings that change the results of a run, as opposed to connection details or speed.
 const SCORING = ['deployment', 'tieMargin', 'presentationWeight'];
 
+/**
+ * Returns a message describing why a field value is invalid, or '' when it is fine.
+ * @param {FieldDef} f
+ * @param {string} value
+ * @param {boolean} required
+ */
+function fieldError(f, value, required) {
+  const v = value.trim();
+  if (!v) {
+    return required ? `${f.label} is required.` : '';
+  }
+  if (f.type === 'url') {
+    try {
+      new URL(v);
+    } catch {
+      return 'Enter a full URL starting with https://.';
+    }
+  }
+  if (f.type === 'number') {
+    const n = Number(v);
+    if (!Number.isFinite(n)) {
+      return 'Enter a number.';
+    }
+    if (f.integer && !Number.isInteger(n)) {
+      return 'Enter a whole number.';
+    }
+    if (f.min !== undefined && n < f.min) {
+      return f.max !== undefined ? `Enter a value from ${f.min} to ${f.max}.` : `Enter ${f.min} or more.`;
+    }
+    if (f.max !== undefined && n > f.max) {
+      return `Enter a value from ${f.min ?? '-∞'} to ${f.max}.`;
+    }
+  }
+  return '';
+}
+
+/**
+ * Posts connection details to the test route, keeping the raw error text that `api()` would drop.
+ * @param {string} body
+ */
+async function testConnection(body) {
+  const res = await fetch('/api/settings/test', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+  });
+  if (res.ok) {
+    return;
+  }
+  const data = await res.json().catch(() => ({}));
+  throw Object.assign(new Error(data.error || res.statusText), { detail: data.detail || '' });
+}
+
 function App() {
   const [saved, setSaved] = useState(/** @type {Settings | null} */ (null));
   const [values, setValues] = useState(/** @type {Record<string, string>} */ ({}));
   const [apiKey, setApiKey] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [detail, setDetail] = useState('');
+  const [showKey, setShowKey] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [message, setMessage] = useState('');
 
   /** @param {Settings} s */
@@ -103,16 +172,34 @@ function App() {
   }
 
   const body = () => JSON.stringify({ ...values, apiKey });
+  /** @param {FieldDef} f */
+  const isRequired = (f) => (f.name === 'apiKey' ? !saved.hasKey : ['endpoint', 'deployment'].includes(f.name));
+  /** @param {FieldDef} f */
+  const errorFor = (f) =>
+    saved.locked.includes(f.name)
+      ? ''
+      : fieldError(f, f.name === 'apiKey' ? apiKey : values[f.name] || '', isRequired(f) && submitted);
+  const invalid = [...CONNECTION, ...ADVANCED].some(
+    (f) =>
+      fieldError(f, f.name === 'apiKey' ? apiKey : values[f.name] || '', isRequired(f)) &&
+      !saved.locked.includes(f.name),
+  );
   const scoringChanged = !SETUP && SCORING.some((k) => values[k] !== saved.values[k]);
 
   /** @param {'test' | 'save'} action */
   async function run(action) {
-    setBusy(action);
+    setSubmitted(true);
     setError('');
+    setDetail('');
     setMessage('');
+    if (invalid) {
+      setError('Fix the highlighted fields first.');
+      return;
+    }
+    setBusy(action);
     try {
       if (action === 'test') {
-        await api('/api/settings/test', { method: 'POST', body: body() });
+        await testConnection(body());
         setMessage('Connection works.');
       } else {
         load(await api('/api/settings', { method: 'PUT', body: body() }));
@@ -124,6 +211,7 @@ function App() {
       }
     } catch (err) {
       setError(errorMessage(err));
+      setDetail(/** @type {any} */ (err)?.detail || '');
     } finally {
       setBusy('');
     }
@@ -145,27 +233,54 @@ function App() {
     const keyPlaceholder = saved.hasKey
       ? `Saved${saved.keyHint ? ` (ends in ${saved.keyHint})` : ''}. Leave blank to keep it.`
       : '';
+    const err = errorFor(f);
+    const hintId = `${f.name}-hint`;
+    const errId = `${f.name}-error`;
+    const hasHint = locked || !!f.hint;
+    const describedBy = [err && errId, hasHint && hintId].filter(Boolean).join(' ') || undefined;
+    const input = html`<input
+      id=${f.name}
+      type=${isKey && showKey ? 'text' : f.type || 'text'}
+      step=${f.step}
+      min=${f.min}
+      max=${f.max}
+      value=${isKey ? apiKey : values[f.name] || ''}
+      placeholder=${isKey ? keyPlaceholder : f.placeholder}
+      disabled=${locked}
+      required=${isRequired(f)}
+      aria-invalid=${err ? 'true' : undefined}
+      aria-describedby=${describedBy}
+      autocomplete="off"
+      spellcheck=${isKey ? false : undefined}
+      onInput=${onInput}
+    />`;
     return html`<div>
       <label for=${f.name}>${f.label}</label>
-      <input
-        id=${f.name}
-        type=${f.type || 'text'}
-        step=${f.step}
-        value=${isKey ? apiKey : values[f.name] || ''}
-        placeholder=${isKey ? keyPlaceholder : f.placeholder}
-        disabled=${locked}
-        required=${isKey ? !saved.hasKey : ['endpoint', 'deployment'].includes(f.name)}
-        autocomplete="off"
-        onInput=${onInput}
-      />
+      ${
+        isKey
+          ? html`<div class="input-with-button">
+              ${input}
+              <button
+                type="button"
+                aria-pressed=${showKey}
+                aria-label=${showKey ? 'Hide API key' : 'Show API key'}
+                onClick=${() => setShowKey(!showKey)}
+              >
+                ${showKey ? 'Hide' : 'Show'}
+              </button>
+            </div>`
+          : input
+      }
+      ${err && html`<div id=${errId} class="small field-error">${err}</div>`}
       ${
         locked
-          ? html`<div class="small muted hint">Set by an environment variable, so it can't be changed here.</div>`
-          : f.hint && html`<div class="small muted hint">${f.hint}</div>`
+          ? html`<div id=${hintId} class="small muted hint">
+              Set by an environment variable, so it can't be changed here.
+            </div>`
+          : f.hint && html`<div id=${hintId} class="small muted hint">${f.hint}</div>`
       }
     </div>`;
   };
-
   return html`
     <${Header} crumbs=${[{ label: SETUP ? 'Setup' : 'Settings' }]} />
     <main>
@@ -183,6 +298,7 @@ function App() {
         }
         <form
           class="settings-form"
+          novalidate"
           onSubmit=${(/** @type {SubmitEvent} */ e) => {
             e.preventDefault();
             run('save');
@@ -201,7 +317,22 @@ function App() {
               weight they were created with.
             </div>`
           }
-          ${error && html`<div class="error">${error}</div>`} ${message && html`<div class="success">${message}</div>`}
+          <div role="status" aria-live="polite">
+            ${
+              error &&
+              html`<div class="error">
+                ${error}
+                ${
+                  detail &&
+                  html`<details>
+                    <summary>Details</summary>
+                    <pre class="error-detail">${detail}</pre>
+                  </details>`
+                }
+              </div>`
+            }
+            ${message && html`<div class="success">${message}</div>`}
+          </div>
           <div class="row">
             <button type="button" disabled=${!!busy} onClick=${() => run('test')}>
               ${busy === 'test' ? 'Testing…' : 'Test connection'}

@@ -303,6 +303,12 @@ dialog.folder-picker {
 .folder-list li.muted {
   padding: 8px 12px;
 }
+.folder-list li.folder-file {
+  padding: 6px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -1074,5 +1080,174 @@ a:focus-visible,
   }
 }
 .folder-row {
-  max-width: 560px;
+  flex-wrap: nowrap;
+}
+#toasts {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 1000;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--text, #222);
+  color: var(--bg, #fff);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+}
+.toast button {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.copy-btn {
+  padding: 1px 6px;
+  font-size: 11px;
+  margin-left: 2px;
+  vertical-align: middle;
+}
+
+.input-with-button {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.input-with-button input {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-error {
+  color: var(--red);
+}
+
+.settings-form input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+
+.error-detail {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0.25rem 0 0;
+}
+
+/* Home page: requirements helpers, folder check, picker extras */
+.prompt-head {
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.prompt-head label {
+  margin-bottom: 0;
+}
+.prompt-tools {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.prompt-tools button,
+.prompt-tools select {
+  width: auto;
+  max-width: 240px;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.folder-status {
+  display: inline-block;
+  margin-top: 6px;
+}
+.folder-status.ok {
+  color: var(--green);
+}
+.folder-status.bad {
+  color: var(--red);
+}
+.folder-shortcuts {
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.folder-path-input {
+  width: 100%;
+  margin-bottom: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.folder-count {
+  float: right;
+}
+.review-link {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.menu {
+  position: relative;
+}
+.menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+.menu-items {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 200px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.menu-items > * {
+  text-align: left;
+}
+.th-sort {
+  all: inherit;
+  cursor: pointer;
+}
+.legend {
+  margin-top: 8px;
+}
+.legend summary {
+  cursor: pointer;
+}
+.met-bar {
+  display: inline-block;
+  vertical-align: middle;
+  width: 60px;
+  height: 4px;
+  margin-left: 6px;
+  border-radius: 2px;
+  background: var(--track);
+}
+.met-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--green);
 }

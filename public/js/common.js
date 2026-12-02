@@ -141,6 +141,49 @@ export const showAlert = (message, title = 'Something went wrong') =>
 export const showConfirm = (message, { title = 'Are you sure?', confirmLabel = 'Confirm', danger = false } = {}) =>
   openDialog(message, { title, confirmLabel, cancelLabel: 'Cancel', danger });
 
+/**
+ * Brief message at the bottom of the screen with an optional action, e.g. Undo.
+ * Resolves true if the action was clicked before the toast timed out.
+ * @param {string} message
+ * @param {{ action?: string, timeout?: number }} [opts]
+ * @returns {Promise<boolean>}
+ */
+export function showToast(message, { action, timeout = 6000 } = {}) {
+  return new Promise((resolve) => {
+    let host = document.getElementById('toasts');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'toasts';
+      host.setAttribute('role', 'status');
+      host.setAttribute('aria-live', 'polite');
+      document.body.append(host);
+    }
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    const text = document.createElement('span');
+    text.textContent = message;
+    toast.append(text);
+    let clicked = false;
+    const done = () => {
+      clearTimeout(timer);
+      toast.remove();
+      resolve(clicked);
+    };
+    if (action) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = action;
+      btn.addEventListener('click', () => {
+        clicked = true;
+        done();
+      });
+      toast.append(btn);
+    }
+    host.append(toast);
+    const timer = setTimeout(done, timeout);
+  });
+}
+
 // ---------- Components ----------
 
 /** @param {{ crumbs?: { label: string, href?: string }[] }} props */

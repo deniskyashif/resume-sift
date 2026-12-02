@@ -19,6 +19,7 @@ import {
   REVIEW_LABEL,
   showAlert,
   showConfirm,
+  showToast,
 } from './common.js';
 import { useKeys, useRowCursor, focusInput, pageScroll } from './keys.js';
 
@@ -52,6 +53,74 @@ const STAGES = {
   cancelled: 'Cancelled',
 };
 const FINISHED = ['done', 'error', 'stopped', 'cancelled', 'review'];
+const NOTIFY_KEY = 'notifyWhenDone';
+/** @type {Record<string, string>} */
+const FINISH_MESSAGE = {
+  done: 'Analysis complete',
+  review: 'Rubric ready for review',
+  error: 'Analysis failed',
+};
+
+/**
+ * Tells the user a run needs attention when they are looking at another tab.
+ * @param {string} stage
+ */
+function notifyFinished(stage) {
+  const msg = FINISH_MESSAGE[stage];
+  if (!msg || !document.hidden) {
+    return;
+  }
+  const prefix = `● ${msg} · `;
+  const original = document.title.replace(/^● [^·]+ · /, '');
+  document.title = prefix + original;
+  // The page title is rewritten on every reload, so keep the marker until the tab is looked at.
+  const keep = new MutationObserver(() => {
+    if (!document.title.startsWith(prefix)) {
+      document.title = prefix + document.title;
+    }
+  });
+  const titleEl = document.querySelector('title');
+  if (titleEl) {
+    keep.observe(titleEl, { childList: true });
+  }
+  addEventListener(
+    'visibilitychange',
+    () => {
+      keep.disconnect();
+      document.title = document.title.replace(prefix, '');
+    },
+    { once: true },
+  );
+  if (localStorage.getItem(NOTIFY_KEY) === '1' && 'Notification' in window && Notification.permission === 'granted') {
+    new Notification(`ResumeSift: ${msg}`, { body: original.replace(/ – ResumeSift$/, '') });
+  }
+}
+
+/** Opt-in toggle for a desktop notification when the run finishes. */
+function NotifyToggle() {
+  const supported = 'Notification' in window;
+  const [on, setOn] = useState(
+    () => supported && localStorage.getItem(NOTIFY_KEY) === '1' && Notification.permission === 'granted',
+  );
+  if (!supported || Notification.permission === 'denied') {
+    return null;
+  }
+  async function toggle() {
+    if (on) {
+      localStorage.removeItem(NOTIFY_KEY);
+      setOn(false);
+      return;
+    }
+    if ((await Notification.requestPermission()) === 'granted') {
+      localStorage.setItem(NOTIFY_KEY, '1');
+      setOn(true);
+    }
+  }
+  return html`<label class="check small">
+    <input type="checkbox" checked=${on} onChange=${toggle} />
+    Notify me when done
+  </label>`;
+}
 
 // ---------- Data ----------
 
@@ -85,6 +154,7 @@ function useRun() {
       setLive(p);
       if (FINISHED.includes(p.stage)) {
         source.close();
+        notifyFinished(p.stage);
         await load();
         if (p.stage === 'done' || p.stage === 'error') {
           setTimeout(() => setLive(null), 2500);
@@ -161,9 +231,32 @@ function estimateLine(e) {
   return `Estimated: about ${usageLine(e, e.cost)} (${parts.join(', ')}).`;
 }
 
+/**
+ * Estimates the time left from how fast resumes have been finishing since the panel started watching.
+ * @param {Progress | null} p
+ */
+function useEta(p) {
+  const start = useRef(/** @type {{ t: number, done: number } | null} */ (null));
+  if (!p || p.stage !== 'analyze') {
+    start.current = null;
+    return '';
+  }
+  if (!start.current || p.done < start.current.done) {
+    start.current = { t: Date.now(), done: p.done };
+    return '';
+  }
+  const finished = p.done - start.current.done;
+  if (finished < 3) {
+    return '';
+  }
+  const mins = Math.ceil((((Date.now() - start.current.t) / finished) * (p.total - p.done)) / 60000);
+  return mins <= 1 ? 'about a minute left' : `about ${mins} min left`;
+}
+
 /** @param {{ data: RunDetails, live: Progress | null, approving: boolean, estimate: Estimate | null, onApprove: () => void, onReview: () => void }} props */
 function ProgressPanel({ data, live, approving, estimate, onApprove, onReview }) {
   const { meta, results } = data;
+  const eta = useEta(live || (meta.status === 'running' ? data.progress : null));
   let stage, count, pct, msg;
   let busy = false;
   if (meta.status === 'review') {
@@ -221,8 +314,11 @@ function ProgressPanel({ data, live, approving, estimate, onApprove, onReview })
       msg = msg || 'Generating the rubric from the job description…';
     }
   }
-  return html`<section class="panel">
-    <div class="row"><b>${stage}</b><span class="spacer"></span><span class="muted">${count}</span></div>
+  return html`<section class="panel" role="status" aria-live="polite">
+    <div class="row">
+      <b>${stage}</b><span class="spacer"></span>${eta && html`<span class="muted small">${eta} ·</span>`}
+      <span class="muted">${count}</span>
+    </div>
     <div class=${busy ? 'progress indeterminate' : 'progress'} style="margin:10px 0">
       <i style=${busy ? null : { width: `${pct}%` }}></i>
     </div>
@@ -265,6 +361,55 @@ function Stats({ data }) {
 /** @typedef {{ q: string, min: number, rec: string, review: string, hideDq: boolean, showErrors: boolean }} Filters */
 /** @type {Filters} */
 const DEFAULT_FILTERS = { q: '', min: 0, rec: '', review: '', hideDq: true, showErrors: false };
+const DEFAULT_SORT = { key: 'rank', asc: true };
+
+// The ranking view (tab, filters, sort) lives in the URL so Back from a candidate returns to it.
+function readView() {
+  const p = new URLSearchParams(location.search);
+  const tab = TABS.findIndex((t) => t.key === p.get('tab'));
+  /** @type {Filters} */
+  const filters = {
+    q: p.get('q') || '',
+    min: Number(p.get('min')) || 0,
+    rec: p.get('rec') || '',
+    review: p.get('review') || '',
+    hideDq: p.get('dq') !== '1',
+    showErrors: p.get('failed') === '1',
+  };
+  const sortKey = p.get('sort') || '';
+  const sort = sortKey in SORTERS ? { key: sortKey, asc: p.get('dir') !== 'desc' } : DEFAULT_SORT;
+  return { tab: Math.max(0, tab), filters, sort };
+}
+
+/**
+ * @param {number} tab
+ * @param {Filters} f
+ * @param {{ key: string, asc: boolean }} sort
+ */
+function writeView(tab, f, sort) {
+  const p = new URLSearchParams({ id });
+  /** @type {[string, string | false][]} */
+  const entries = [
+    ['tab', tab > 0 && TABS[tab].key],
+    ['q', f.q],
+    ['min', f.min > 0 && String(f.min)],
+    ['rec', f.rec],
+    ['review', f.review],
+    ['dq', !f.hideDq && '1'],
+    ['failed', f.showErrors && '1'],
+    ['sort', sort.key !== DEFAULT_SORT.key && sort.key],
+    ['dir', sort.key !== DEFAULT_SORT.key && !sort.asc && 'desc'],
+  ];
+  for (const [k, v] of entries) {
+    if (v) {
+      p.set(k, v);
+    }
+  }
+  const url = `${location.pathname}?${p}`;
+  if (url !== location.pathname + location.search) {
+    history.replaceState(history.state, '', url);
+  }
+}
 /** @type {Record<string, number>} */
 const REC_ORDER = { strong_yes: 0, yes: 1, maybe: 2, no: 3 };
 /** @type {Record<string, number>} */
@@ -329,8 +474,8 @@ function filterCandidates(candidates, reviews, f, rubric) {
   });
 }
 
-/** @param {{ filters: Filters, setFilters: (f: Filters) => void, searchRef: any }} props */
-function FilterBar({ filters, setFilters, searchRef }) {
+/** @param {{ filters: Filters, setFilters: (f: Filters) => void, searchRef: any, hiddenDq: number }} props */
+function FilterBar({ filters, setFilters, searchRef, hiddenDq }) {
   /** @param {keyof Filters} key @param {(el: HTMLInputElement) => any} [get] */
   const bind =
     (key, get = (el) => el.value) =>
@@ -341,6 +486,7 @@ function FilterBar({ filters, setFilters, searchRef }) {
       type="search"
       ref=${searchRef}
       placeholder="Search name, role, skills…"
+      aria-label="Search candidates"
       style="max-width:320px"
       value=${filters.q}
       onInput=${bind('q')}
@@ -355,14 +501,14 @@ function FilterBar({ filters, setFilters, searchRef }) {
         value=${filters.min}
         onInput=${bind('min', (el) => Number(el.value) || 0)}
     /></label>
-    <select style="width:auto" value=${filters.rec} onInput=${bind('rec')}>
+    <select style="width:auto" aria-label="Filter by AI verdict" value=${filters.rec} onInput=${bind('rec')}>
       <option value="">All recommendations</option>
       <option value="strong_yes">Strong yes</option>
       <option value="yes">Yes +</option>
       <option value="maybe">Maybe +</option>
       <option value="conflict">⚑ High fit but rated No</option>
     </select>
-    <select style="width:auto" value=${filters.review} onInput=${bind('review')}>
+    <select style="width:auto" aria-label="Filter by your review" value=${filters.review} onInput=${bind('review')}>
       <option value="">All reviews</option>
       <option value="yes">My review: Yes</option>
       <option value="maybe">My review: Maybe</option>
@@ -372,7 +518,7 @@ function FilterBar({ filters, setFilters, searchRef }) {
     </select>
     <label class="check"
       ><input type="checkbox" checked=${filters.hideDq} onInput=${bind('hideDq', (el) => el.checked)} /> Hide
-      disqualified</label
+      disqualified${filters.hideDq && hiddenDq > 0 ? ` (${hiddenDq})` : ''}</label
     >
     <label class="check"
       ><input type="checkbox" checked=${filters.showErrors} onInput=${bind('showErrors', (el) => el.checked)} /> Show
@@ -412,6 +558,7 @@ function CandidateRow({ c, conflict, review, selected, current, onSelect }) {
     <td>
       <input
         type="checkbox"
+        aria-label=${`Select ${candName(c)}`}
         checked=${selected}
         onChange=${(/** @type {Event} */ e) => onSelect(c.id, /** @type {HTMLInputElement} */ (e.currentTarget).checked)}
       />
@@ -452,18 +599,26 @@ function CandidateRow({ c, conflict, review, selected, current, onSelect }) {
 /**
  * @param {{ data: RunDetails, rows: Candidate[], sort: { key: string, asc: boolean }, onSort: (key: string) => void,
  *   selected: Set<string>, onSelect: (id: string, on: boolean) => void, onSelectAll: (on: boolean) => void,
- *   cur: string | null }} props
+ *   cur: string | null, onClearFilters: () => void }} props
  */
-function CandidateTable({ data, rows, sort, onSort, selected, onSelect, onSelectAll, cur }) {
+function CandidateTable({ data, rows, sort, onSort, selected, onSelect, onSelectAll, cur, onClearFilters }) {
   if (!rows.length) {
     return html`<div class="empty">
-      ${data.results.candidates.length ? 'No candidates match the filters.' : 'Results will appear here as resumes are analyzed.'}
+      ${
+        data.results.candidates.length
+          ? html`No candidates match the filters.${' '}
+              <button type="button" onClick=${onClearFilters}>Clear filters</button>`
+          : 'Results will appear here as resumes are analyzed.'
+      }
     </div>`;
   }
   /** @param {string} key @param {string} label */
   const th = (key, label) =>
-    html`<th class=${sort.key === key ? `sorted ${sort.asc ? 'asc' : ''}` : ''} onClick=${() => onSort(key)}>
-      ${label}
+    html`<th
+      class=${sort.key === key ? `sorted ${sort.asc ? 'asc' : ''}` : ''}
+      aria-sort=${sort.key === key ? (sort.asc ? 'ascending' : 'descending') : 'none'}
+    >
+      <button type="button" class="th-sort" onClick=${() => onSort(key)}>${label}</button>
     </th>`;
   const w = data.meta.presentationWeight ?? 0;
   const done = rows.filter(isDone);
@@ -477,6 +632,7 @@ function CandidateTable({ data, rows, sort, onSort, selected, onSelect, onSelect
             <input
               type="checkbox"
               title="Select all shown"
+              aria-label="Select all shown candidates"
               checked=${allSelected}
               onChange=${(/** @type {Event} */ e) => onSelectAll(/** @type {HTMLInputElement} */ (e.currentTarget).checked)}
             />
@@ -502,16 +658,22 @@ function CandidateTable({ data, rows, sort, onSort, selected, onSelect, onSelect
         )}
       </tbody>
     </table>
-    <div class="small muted" style="margin-top:8px">
-      ${rows.length} candidate(s) shown · Score = ${Math.round((1 - w) * 100)}% job fit + ${Math.round(w * 100)}%
-      presentation ·${' '}
-      ${
-        margin == null
-          ? '≈ = order refined by side-by-side comparison of the top qualified candidates not rated No'
-          : `≈ = close score (within ${margin} points of another candidate), order set by side-by-side comparison; not a quality mark`
-      }${' '}
-      · ⚑ = high fit score but rated No
-    </div>
+    <details class="legend small muted">
+      <summary>${rows.length} candidate(s) shown · How to read this table</summary>
+      <ul>
+        <li><b>Score</b> = ${Math.round((1 - w) * 100)}% job fit + ${Math.round(w * 100)}% resume presentation.</li>
+        <li>
+          <b>≈</b>${' '}
+          ${
+            margin == null
+              ? 'order refined by side-by-side comparison of the top qualified candidates not rated No.'
+              : `close score (within ${margin} points of another candidate); the order was set by a side-by-side comparison. It is not a quality mark.`
+          }
+        </li>
+        <li><b>⚑</b> high fit score but the AI rated the candidate No. Worth a second look.</li>
+        <li><b>Your review</b> is your own Yes/Maybe/No decision, kept separate from the AI verdict.</li>
+      </ul>
+    </details>
   `;
 }
 
@@ -629,11 +791,19 @@ function RubricView({ data, rubric }) {
       ? items.map((c) => {
           const s = stats[c.id];
           return html`<div class="crit">
-            <div class="icon">•</div>
+            <div class="icon" aria-hidden="true">•</div>
             <div>
               <b>${c.description}</b>
-              <div class="weight">
-                ${showWeight ? `weight ${c.weight} · ` : ''}<code>${c.id}</code>${s ? ` · met by ${s.met} (${s.partial} partial) of ${s.total}` : ''}
+              <div class="weight" title=${`ID: ${c.id}`}>
+                ${showWeight && c.weight ? `${WEIGHT_LABEL[c.weight]}` : ''}${
+                  s && s.total
+                    ? html`${showWeight ? ' · ' : ''}met by ${s.met} of
+                        ${s.total}${s.partial ? ` (+${s.partial} partial)` : ''}
+                        <span class="met-bar" aria-hidden="true"
+                          ><i style=${{ width: `${Math.round(((s.met + s.partial / 2) / s.total) * 100)}%` }}></i
+                        ></span>`
+                    : ''
+                }
               </div>
             </div>
           </div>`;
@@ -664,7 +834,13 @@ function RubricEditor({ rubric, onChange }) {
   const update = (key, i, patch) =>
     onChange({ ...rubric, [key]: rubric[key].map((c, j) => (j === i ? { ...c, ...patch } : c)) });
   /** @param {RubricSection} key @param {number} i */
-  const remove = (key, i) => onChange({ ...rubric, [key]: rubric[key].filter((_, j) => j !== i) });
+  const remove = async (key, i) => {
+    const before = rubric;
+    onChange({ ...rubric, [key]: rubric[key].filter((_, j) => j !== i) });
+    if (await showToast('Criterion removed', { action: 'Undo' })) {
+      onChange(before);
+    }
+  };
   /** @param {RubricSection} key */
   const add = (key) => {
     /** @type {Criterion} */
@@ -771,7 +947,9 @@ function RubricEditor({ rubric, onChange }) {
                   </select>`
                 : html`<span></span>`
             }
-            <button type="button" title="Remove" onClick=${() => remove(key, i)}>✕</button>
+            <button type="button" title="Remove" aria-label="Remove criterion" onClick=${() => remove(key, i)}>
+              ✕
+            </button>
           </div>`,
       )}
     </div>
@@ -810,9 +988,10 @@ function App() {
 function RunPage({ data, live, load, watch }) {
   const { meta } = data;
   const [pending, setPending] = useState(/** @type {ToggleState | null} */ (null));
-  const [tab, setTab] = useState(0);
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [sort, setSort] = useState({ key: 'rank', asc: true });
+  const [initialView] = useState(readView);
+  const [tab, setTab] = useState(initialView.tab);
+  const [filters, setFilters] = useState(initialView.filters);
+  const [sort, setSort] = useState(initialView.sort);
   const [selected, setSelected] = useState(/** @type {Set<string>} */ (new Set()));
   const [editing, setEditing] = useState(/** @type {Rubric | null} */ (null));
   const [estimate, setEstimate] = useState(/** @type {Estimate | null} */ (null));
@@ -835,9 +1014,41 @@ function RunPage({ data, live, load, watch }) {
   }, [data, filters, sort]);
   const cursor = useRowCursor(rows.filter(isDone).map((c) => c.id));
 
+  useEffect(() => writeView(tab, filters, sort), [tab, filters, sort]);
+  // The candidate page steps through the same list that is shown here.
+  useEffect(() => {
+    const filtered = JSON.stringify(filters) !== JSON.stringify(DEFAULT_FILTERS) || sort.key !== DEFAULT_SORT.key;
+    sessionStorage.setItem(`nav:${id}`, JSON.stringify({ ids: rows.filter(isDone).map((c) => c.id), filtered }));
+  }, [rows]);
+  // Warn before leaving with unsaved rubric edits.
+  useEffect(() => {
+    if (!editing || JSON.stringify(editing) === JSON.stringify(data.rubric)) {
+      return;
+    }
+    /** @param {BeforeUnloadEvent} e */
+    const warn = (e) => e.preventDefault();
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  }, [editing, data.rubric]);
   const running = meta.status === 'running';
   const reviewing = meta.status === 'review';
   const [approving, setApproving] = useState(false);
+  const menuRef = useRef(/** @type {HTMLDetailsElement | null} */ (null));
+  const doneCount = data.results.candidates.filter(isDone).length;
+  const failedCount = data.results.candidates.length - doneCount;
+
+  async function retry() {
+    setPending('starting');
+    try {
+      await api(`/api/runs/${id}/retry`, { method: 'POST' });
+      await load();
+      watch();
+    } catch (err) {
+      setPending(null);
+      showAlert(errorMessage(err));
+      await load();
+    }
+  }
 
   // A freshly generated rubric must be reviewed: open it in the editor.
   useEffect(() => {
@@ -1093,6 +1304,7 @@ function RunPage({ data, live, load, watch }) {
       run: () => (toggle === 'stopped' || toggle === 'restart') && onToggle(),
     },
     { keys: 'u', desc: 'back to all analyses', hint: true, run: () => (location.href = '/') },
+    { keys: 'R', desc: 'retry failed resumes', run: () => failedCount > 0 && !running && !reviewing && retry() },
   ]);
 
   return html`
@@ -1118,28 +1330,38 @@ function RunPage({ data, live, load, watch }) {
         </div>
         <div class="spacer"></div>
         <${RunToggle} state=${toggle} onClick=${onToggle} />
+        ${(running || reviewing) && html`<${NotifyToggle} />`}
         ${
-          (meta.status === 'done' || meta.status === 'error' || meta.status === 'stopped') &&
-          html`<button
-            disabled=${!!pending}
-            title="Add more resumes to this analysis"
-            onClick=${() => setAdding(!adding)}
-          >
-            + Add resumes
+          failedCount > 0 &&
+          !running &&
+          !reviewing &&
+          meta.status !== 'cancelled' &&
+          html`<button disabled=${!!pending} title="Analyze the failed resumes again (R)" onClick=${retry}>
+            ↻ Retry failed (${failedCount})
           </button>`
         }
-        ${
-          (running || reviewing || meta.status === 'stopped') &&
-          html`<button
-            class="danger"
-            disabled=${!!pending}
-            title="Cancel this run for good (finished results are kept)"
-            onClick=${onCancel}
-          >
-            ✕ Cancel run
-          </button>`
-        }
-        <a class="btn" href=${`/api/runs/${id}/export.csv`}>⬇ Export CSV</a>
+        ${doneCount > 0 && html`<a class="btn" href=${`/api/runs/${id}/export.csv`}>⬇ Export CSV</a>`}
+        <details class="menu" ref=${menuRef}>
+          <summary class="btn" aria-label="More actions">⋯ More</summary>
+          <div class="menu-items" onClick=${() => menuRef.current?.removeAttribute('open')}>
+            ${
+              (meta.status === 'done' || meta.status === 'error' || meta.status === 'stopped') &&
+              html`<button disabled=${!!pending} onClick=${() => setAdding(!adding)}>+ Add resumes</button>`
+            }
+            <a class="btn" href=${`/?from=${id}`}>⧉ Duplicate analysis</a>
+            ${
+              (running || reviewing || meta.status === 'stopped') &&
+              html`<button
+                class="danger"
+                disabled=${!!pending}
+                title="Cancel this run for good (finished results are kept)"
+                onClick=${onCancel}
+              >
+                ✕ Cancel run
+              </button>`
+            }
+          </div>
+        </details>
       </div>
 
       <${ProgressPanel}
@@ -1167,7 +1389,12 @@ function RunPage({ data, live, load, watch }) {
       <section hidden=${tab !== 0}>
         <div class="panel">
           <div class="row" style="margin-bottom:12px">
-            <${FilterBar} filters=${filters} setFilters=${setFilters} searchRef=${searchRef} />
+            <${FilterBar}
+              filters=${filters}
+              setFilters=${setFilters}
+              searchRef=${searchRef}
+              hiddenDq=${data.results.candidates.filter((c) => isDone(c) && c.disqualified).length}
+            />
             <span class="muted small">${rows.length} of ${data.results.candidates.length} candidates</span>
           </div>
           ${
@@ -1190,6 +1417,7 @@ function RunPage({ data, live, load, watch }) {
             onSelect=${onSelect}
             onSelectAll=${onSelectAll}
             cur=${cursor.current()}
+            onClearFilters=${() => setFilters(DEFAULT_FILTERS)}
           />
         </div>
       </section>

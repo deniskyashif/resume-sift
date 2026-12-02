@@ -19,6 +19,7 @@ import {
   REVIEW_LABEL,
   runUrl,
   candidateUrl,
+  showToast,
 } from './common.js';
 import { useKeys, focusInput } from './keys.js';
 
@@ -49,6 +50,54 @@ const LENGTH_LABEL = {
   too_long: 'Too long',
 };
 const SEV_ICON = { high: '🔴', medium: '🟠', low: '🟡' };
+const SEV_LABEL = { high: 'High severity', medium: 'Medium severity', low: 'Low severity' };
+const STATUS_LABEL = { met: 'Met', partial: 'Partially met', not_met: 'Not met' };
+
+/**
+ * An emoji icon hidden from screen readers, with a text label for them instead.
+ * @param {{ icon: string, label: string }} props
+ */
+const Icon = ({ icon, label }) =>
+  html`<span title=${label}><span aria-hidden="true">${icon}</span><span class="sr-only">${label}</span></span>`;
+
+/** @param {string} text */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('Copied');
+  } catch (err) {
+    showToast(`Copy failed: ${errorMessage(err)}`);
+  }
+}
+
+/** @param {{ text: string, label: string }} props */
+const CopyButton = ({ text, label }) =>
+  html`<button type="button" class="copy-btn" title=${label} aria-label=${label} onClick=${() => copyText(text)}>
+    Copy
+  </button>`;
+
+/**
+ * The candidate order saved by the run page (filtered + sorted), if it includes this candidate.
+ * @param {DoneCandidate[]} done
+ * @returns {{ list: DoneCandidate[], filtered: boolean } | null}
+ */
+function storedOrder(done) {
+  try {
+    const raw = sessionStorage.getItem(`nav:${runId}`);
+    if (!raw) {
+      return null;
+    }
+    const { ids, filtered } = JSON.parse(raw);
+    if (!Array.isArray(ids) || !ids.includes(cid)) {
+      return null;
+    }
+    const byId = new Map(done.map((x) => [x.id, x]));
+    const list = ids.map((id) => byId.get(id)).filter((x) => x !== undefined);
+    return { list, filtered: !!filtered };
+  } catch {
+    return null;
+  }
+}
 /** @type {Record<string, string>} */
 const SEGMENTATION_NOTE = {
   resume_in_cover_letter:
@@ -92,9 +141,13 @@ function ScoreBreakdown({ c }) {
 function Summary({ c, cur }) {
   const p = c.profile;
   const e = c.evaluation;
-  const contact = [p.email && `✉ ${p.email}`, p.phone && `☎ ${p.phone}`, p.location && `📍 ${p.location}`]
+  const contact = [
+    p.email && html`✉ ${p.email} <${CopyButton} text=${p.email} label="Copy email" />`,
+    p.phone && html`☎ ${p.phone} <${CopyButton} text=${p.phone} label="Copy phone" />`,
+    p.location && `📍 ${p.location}`,
+  ]
     .filter(Boolean)
-    .join('\u00a0\u00a0 ');
+    .map((x, i) => html`${i > 0 && '\u00a0\u00a0 '}${x}`);
   const mustNotMet = c.mustTotal - c.mustMet - c.mustPartial;
   return html`<${Section} id="s-summary" nav="Summary" cur=${cur}>
     <div class="row" style="align-items:flex-start;gap:20px">
@@ -285,6 +338,7 @@ function ReviewPanel({ c, initial, cur, api: handle }) {
             type="button"
             data-decision=${k}
             class=${decision === k ? 'active' : ''}
+            aria-pressed=${decision === k ? 'true' : 'false'}
             onClick=${() => setDecision(/** @type {ReviewDecision} */ (k))}
           >
             ${label}
@@ -304,7 +358,7 @@ function ReviewPanel({ c, initial, cur, api: handle }) {
       }}
       onBlur=${() => dirty.current && save(latest.current)}
     ></textarea>
-    <div class="small muted">${status}</div>
+    <div class="small muted" role="status" aria-live="polite">${status}</div>
   <//>`;
 }
 
@@ -327,7 +381,7 @@ function Requirements({ c, rubric, cur }) {
           source: undefined,
         };
         return html`<div class="crit">
-          <div class="icon">${STATUS_ICON[ev.status]}</div>
+          <div class="icon"><${Icon} icon=${STATUS_ICON[ev.status]} label=${STATUS_LABEL[ev.status]} /></div>
           <div>
             <div>
               <b>${r.description}</b> <span class="weight">· weight ${r.weight}</span>
@@ -380,7 +434,7 @@ function PresentationPanel({ c, cur }) {
         ${pr.issues.map(
           (i) =>
             html`<div class="crit">
-              <div class="icon">${SEV_ICON[i.severity]}</div>
+              <div class="icon"><${Icon} icon=${SEV_ICON[i.severity]} label=${SEV_LABEL[i.severity]} /></div>
               <div>
                 <b>${i.issue}</b> <span class="weight">· ${DIM_LABEL[i.dimension] || i.dimension}</span>
                 ${i.example && html`<blockquote>“${i.example}”</blockquote>`}
@@ -483,9 +537,12 @@ const inView = (el) => {
 function CandidatePage({ data, c }) {
   const rubric = /** @type {Rubric} */ (data.rubric);
   const ranked = data.results.candidates.filter(isDone);
-  const idx = ranked.findIndex((x) => x.id === c.id);
-  const prev = ranked[idx - 1];
-  const next = ranked[idx + 1];
+  const stored = storedOrder(ranked);
+  const order = stored?.list ?? ranked;
+  const idx = order.findIndex((x) => x.id === c.id);
+  const prev = order[idx - 1];
+  const next = order[idx + 1];
+  const position = stored?.filtered ? `${idx + 1} of ${order.length} (filtered)` : `Rank ${c.rank} of ${ranked.length}`;
   const review = useRef(
     /** @type {{ setDecision?: (d: ReviewDecision) => void, notes?: HTMLTextAreaElement | null }} */ ({}),
   );
@@ -578,7 +635,7 @@ function CandidatePage({ data, c }) {
   return html`
     <div class="row" style="margin-bottom:16px">
       ${navLink(prev, '← Previous')} ${navLink(next, 'Next →')}
-      <span class="muted">Rank ${c.rank} of ${ranked.length}</span>
+      <span class="muted">${position}</span>
       <span class="spacer"></span>
       <a class="btn" href=${pdfUrl} target="_blank">Open PDF ↗</a>
     </div>
@@ -601,7 +658,14 @@ function CandidatePage({ data, c }) {
         <${Requirements} c=${c} rubric=${rubric} cur=${cur} />
         <${PresentationPanel} c=${c} cur=${cur} />
         <${Section} id="s-questions" nav="Interview questions" cur=${cur}>
-          <h2>🎤 Suggested interview questions</h2>
+          <div class="row">
+            <h2>🎤 Suggested interview questions</h2>
+            <span class="spacer"></span>
+            <${CopyButton}
+              text=${e.interview_questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+              label="Copy interview questions"
+            />
+          </div>
           <ol>
             ${e.interview_questions.map((q) => html`<li style="margin:6px 0">${q}</li>`)}
           </ol>

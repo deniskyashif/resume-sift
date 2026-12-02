@@ -676,6 +676,49 @@ export async function rescoreRun(id, rubric) {
 }
 
 /**
+ * Gives failed resumes a fresh set of attempts and processes them again. Finished results are kept.
+ * @param {string} id
+ */
+export async function retryFailed(id) {
+  if (isActive(id)) {
+    throw new Error('Run is already in progress');
+  }
+  if (!isConfigured()) {
+    throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
+  }
+  const meta = await getMeta(id);
+  if (!meta) {
+    throw new Error('Run not found');
+  }
+  if (meta.status === 'review') {
+    throw new Error('Approve the rubric to start the evaluation');
+  }
+  if (meta.status === 'cancelled') {
+    throw new Error('This run was cancelled');
+  }
+  const [rubric, results] = await Promise.all([getRubric(id), getResults(id)]);
+  const failed = results.candidates.filter((c) => c.status !== 'done');
+  if (!failed.length) {
+    throw new Error('No failed resumes to retry');
+  }
+  const prior = results.candidates.map((c) => (c.status === 'done' ? c : { ...c, attempts: 0 }));
+  const files = await runFiles(meta, prior);
+  meta.files = files;
+  meta.total = files.length;
+  meta.status = 'running';
+  meta.error = null;
+  delete meta.interrupted;
+  await saveMeta(id, meta);
+  launch(id, meta, {
+    files,
+    rubric,
+    prior,
+    message: `Retrying ${failed.length} failed resume(s)…`,
+  });
+  return { retried: failed.length, meta };
+}
+
+/**
  * Adds PDFs to a run: those in `dir` (a new upload) and any new ones in the run's own folder. Files whose content
  * is already in the run are skipped. A finished run starts processing the new files right away; a paused run or
  * one awaiting rubric approval picks them up when it continues.

@@ -34,8 +34,8 @@ export const settings = new Hono()
     }
     try {
       await testConnection({ endpoint, apiKey, deployment, apiVersion: env.AZURE_OPENAI_API_VERSION });
-    } catch (err) {
-      fail(400, errorMessage(err));
+    } catch (/** @type {any} */ err) {
+      return c.json({ error: errorMessage(err), detail: String(err?.detail || '') }, 400);
     }
     return c.json({ ok: true });
   });

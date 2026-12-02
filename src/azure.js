@@ -132,24 +132,42 @@ export async function completeJSON({ system, user, schemaName, schema, temperatu
 }
 
 /**
- * Sends a tiny request with the given connection details to check they work. Throws a readable error otherwise.
+ * Maps a failed Azure OpenAI request to plain advice, keeping the raw message as detail.
+ * @param {any} err
+ * @returns {{ error: string, detail: string }}
+ */
+export function describeConnectionError(err) {
+  const detail = String(err?.message || err);
+  const status = err?.status;
+  const code = String(err?.code || err?.error?.code || err?.cause?.code || '');
+  const text = `${code} ${detail} ${err?.cause?.message || ''}`;
+  let error = 'The connection test failed. See the details below.';
+  if (status === 401 || status === 403) {
+    error = 'The API key was rejected. Copy it again from Keys and Endpoint.';
+  } else if (status === 404 || /DeploymentNotFound/i.test(text)) {
+    error = 'Deployment not found. Use the deployment name from Azure AI Foundry, not the model name.';
+  } else if (status === 429) {
+    error = 'The endpoint is rate limiting requests. Wait a minute and try again, or raise the deployment quota.';
+  } else if (/ENOTFOUND|ECONNREFUSED|EAI_AGAIN|fetch failed|invalid url|connection error/i.test(text)) {
+    error = "Couldn't reach the endpoint. Check the URL.";
+  }
+  return { error, detail };
+}
+
+/**
+ * Sends a tiny request with the given connection details to check they work.
+ * Throws an error with a friendly message and the raw text in `detail` otherwise.
  * @param {{ endpoint: string, apiKey: string, deployment: string, apiVersion?: string }} opts
  */
 export async function testConnection({ endpoint, apiKey, deployment, apiVersion }) {
-  const c = createClient({ endpoint, apiKey, apiVersion });
   try {
+    const c = createClient({ endpoint, apiKey, apiVersion });
     await c.chat.completions.create(
       { model: deployment, messages: [{ role: 'user', content: 'Reply with OK.' }] },
       { timeout: 30_000 },
     );
-  } catch (/** @type {any} */ err) {
-    const status = err?.status;
-    if (status === 401 || status === 403) {
-      throw new Error('The API key was rejected by the endpoint');
-    }
-    if (status === 404) {
-      throw new Error(`Deployment "${deployment}" was not found, or the API version is not supported`);
-    }
-    throw new Error(`Could not connect: ${err?.message || err}`);
+  } catch (err) {
+    const { error, detail } = describeConnectionError(err);
+    throw Object.assign(new Error(error), { detail });
   }
 }

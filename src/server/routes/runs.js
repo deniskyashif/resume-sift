@@ -13,6 +13,7 @@ import {
   tokenCost,
   stopRun,
   resumeRun,
+  retryFailed,
   isActive,
   getProgress,
   subscribe,
@@ -178,6 +179,7 @@ export const runs = new Hono()
   .post('/:id/stop', async (c) => c.json(await orFail(() => stopRun(c.req.param('id')))))
   .post('/:id/cancel', async (c) => c.json(await orFail(() => stopRun(c.req.param('id'), { cancel: true }))))
   .post('/:id/resume', async (c) => c.json(await orFail(() => resumeRun(c.req.param('id')))))
+  .post('/:id/retry', async (c) => c.json(await orFail(() => retryFailed(c.req.param('id')))))
 
   .put('/:id/rubric', async (c) => {
     const rubric = await jsonBody(c);
