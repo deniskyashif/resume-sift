@@ -2,11 +2,11 @@
 
 ## Settings
 
-On first launch a setup page asks for your Azure OpenAI endpoint, API key and deployment. Use **Test connection** to check them, then save. You can change them later under **⚙ Settings**.
+On first launch a setup page asks which provider to use and for its connection details: Azure OpenAI (endpoint, API key and deployment), or OpenAI or a compatible service (base URL, API key and model). Leave the base URL empty for OpenAI itself, or point it at another server, e.g. `http://localhost:11434/v1` for Ollama; local servers usually need no API key. Pick a model that supports JSON output. Use **Test connection** to check them, then save. You can change them later under **⚙ Settings**.
 
-Settings are saved to the `.env` file next to the executable, which you can also edit by hand. Values set as environment variables take precedence and can't be changed from the settings page. Changing the deployment, tie margin or presentation weight only affects new analyses: each analysis keeps the settings it was created with.
+Settings are saved to the `.env` file next to the executable, which you can also edit by hand. Values set as environment variables take precedence and can't be changed from the settings page. Changing the provider, model, tie margin or presentation weight only affects new analyses: each analysis keeps the settings it was created with, and can only be continued with the provider it was created with.
 
-Scanned resumes are read with OCR by the same deployment, which must accept images (e.g. gpt-4o or gpt-4.1).
+Scanned resumes are read with OCR by the same model, which must accept images (e.g. gpt-4o or gpt-4.1).
 
 ## Data location
 

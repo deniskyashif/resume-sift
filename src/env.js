@@ -21,10 +21,20 @@ export const APP_DIR = IS_COMPILED ? path.dirname(process.execPath) : SOURCE_ROO
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(APP_DIR, 'data'));
 export const ENV_FILE = path.resolve(process.env.ENV_FILE || path.join(APP_DIR, '.env'));
 
-const ENV_TEMPLATE = `AZURE_OPENAI_ENDPOINT=https://<your-resource>.openai.azure.com
+const ENV_TEMPLATE = `# Model provider: azure (Azure OpenAI) or openai (OpenAI or any OpenAI-compatible server)
+LLM_PROVIDER=azure
+
+# Azure OpenAI
+AZURE_OPENAI_ENDPOINT=https://<your-resource>.openai.azure.com
 AZURE_OPENAI_API_KEY=
 AZURE_OPENAI_DEPLOYMENT=gpt-4o
 AZURE_OPENAI_API_VERSION=2024-10-21
+
+# OpenAI or compatible. Leave OPENAI_BASE_URL empty for OpenAI itself, or set it for another server,
+# e.g. http://localhost:11434/v1 (Ollama), http://localhost:1234/v1 (LM Studio) or https://openrouter.ai/api/v1
+OPENAI_BASE_URL=
+OPENAI_API_KEY=
+OPENAI_MODEL=
 
 # Optional
 PORT=3000
@@ -72,7 +82,7 @@ if (!existsSync(ENV_FILE)) {
     } else {
       writeFileSync(ENV_FILE, ENV_TEMPLATE);
     }
-    console.log(`Created ${ENV_FILE}. Fill in your Azure OpenAI settings in the browser or in this file.`);
+    console.log(`Created ${ENV_FILE}. Fill in your model provider settings in the browser or in this file.`);
   } catch (err) {
     console.warn(`Could not create ${ENV_FILE}: ${err instanceof Error ? err.message : err}`);
   }

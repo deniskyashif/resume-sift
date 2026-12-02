@@ -17,7 +17,7 @@ before(async () => {
   process.env.ENV_FILE = path.join(dir, '.env');
   // Variables inherited from the shell (e.g. loaded from .env by Bun) would lock settings.
   for (const key of Object.keys(process.env)) {
-    if (/^(AZURE_OPENAI_|CONCURRENCY$|TIE_MARGIN$|PRESENTATION_WEIGHT$|PRICE_)/.test(key)) {
+    if (/^(AZURE_OPENAI_|OPENAI_|LLM_PROVIDER$|CONCURRENCY$|TIE_MARGIN$|PRESENTATION_WEIGHT$|PRICE_)/.test(key)) {
       delete process.env[key];
     }
   }
@@ -87,5 +87,29 @@ describe('validateSettings', () => {
     assert.throws(() => settings.validateSettings({ ...valid, concurrency: '2.5' }), /whole number/);
     assert.throws(() => settings.validateSettings({ ...valid, presentationWeight: '2' }), /between 0 and 1/);
     assert.throws(() => settings.validateSettings({ ...valid, apiKey: 'a\nb' }), /invalid characters/);
+  });
+
+  test('saves only the selected provider and allows local http servers', () => {
+    const out = settings.validateSettings({
+      ...valid,
+      provider: 'openai',
+      baseUrl: 'http://localhost:11434/v1',
+      openaiApiKey: '',
+      model: 'llama3.1',
+    });
+    assert.equal(out.LLM_PROVIDER, 'openai');
+    assert.equal(out.OPENAI_BASE_URL, 'http://localhost:11434/v1');
+    assert.equal(out.OPENAI_MODEL, 'llama3.1');
+    assert.equal(out.AZURE_OPENAI_ENDPOINT, undefined);
+    assert.equal(out.OPENAI_API_KEY, undefined);
+  });
+
+  test('rejects invalid provider settings', () => {
+    assert.throws(() => settings.validateSettings({ provider: 'anthropic' }), /one of/);
+    assert.throws(() => settings.validateSettings({ provider: 'openai', model: '' }), /required/);
+    assert.throws(
+      () => settings.validateSettings({ provider: 'openai', model: 'm', baseUrl: 'http://example.com/v1' }),
+      /https/,
+    );
   });
 });

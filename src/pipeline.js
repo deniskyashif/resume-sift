@@ -20,7 +20,7 @@ import {
   DEFAULT_PRESENTATION_WEIGHT,
   DEFAULT_TIE_MARGIN,
 } from './settings.js';
-import { modelName, isConfigured, llmContext } from './azure.js';
+import { modelName, isConfigured, llmContext, notConfiguredMessage, providerName, PROVIDER_LABELS } from './llm.js';
 import {
   sha,
   cached,
@@ -493,11 +493,26 @@ export async function breakTies(rubric, candidates, margin = currentTieMargin())
   }
 }
 
+/**
+ * Throws when the model can't be called: no connection is configured, or the run was created with another provider
+ * (its model name would mean nothing there).
+ * @param {RunMeta} [meta]
+ */
+function assertReady(meta) {
+  if (!isConfigured()) {
+    throw new Error(notConfiguredMessage());
+  }
+  const runProvider = meta?.provider || 'azure';
+  if (meta && runProvider !== providerName()) {
+    throw new Error(
+      `This analysis was created with ${PROVIDER_LABELS[runProvider]} and model "${meta.model}". Switch the provider back in Settings to continue it.`,
+    );
+  }
+}
+
 /** @param {{ jobPrompt: string, folder: string, name?: string }} input */
 export async function startRun({ jobPrompt, folder, name }) {
-  if (!isConfigured()) {
-    throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
-  }
+  assertReady();
   const files = await listPdfs(folder);
   if (!files.length) {
     throw new Error(`No PDF files found in ${folder}`);
@@ -511,6 +526,7 @@ export async function startRun({ jobPrompt, folder, name }) {
     jobPrompt,
     folder,
     model: modelName(),
+    provider: providerName(),
     presentationWeight: presentationWeight(),
     tieMargin: currentTieMargin(),
     createdAt: new Date().toISOString(),
@@ -564,13 +580,11 @@ export async function resumeRun(id) {
   if (isActive(id)) {
     throw new Error('Run is already in progress');
   }
-  if (!isConfigured()) {
-    throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
-  }
   const meta = await getMeta(id);
   if (!meta) {
     throw new Error('Run not found');
   }
+  assertReady(meta);
   if (meta.status === 'done') {
     throw new Error('Run is already complete');
   }
@@ -609,13 +623,11 @@ export async function approveRubric(id, rubric) {
   if (isActive(id)) {
     throw new Error('Run is already in progress');
   }
-  if (!isConfigured()) {
-    throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
-  }
   const meta = await getMeta(id);
   if (!meta) {
     throw new Error('Run not found');
   }
+  assertReady(meta);
   if (meta.status !== 'review') {
     throw new Error('Rubric is not awaiting review');
   }
@@ -648,6 +660,9 @@ export async function rescoreRun(id, rubric) {
   }
   if (meta.status === 'review') {
     throw new Error('Approve the rubric to start the evaluation');
+  }
+  if (meta.status !== 'stopped') {
+    assertReady(meta);
   }
   const old = await getResults(id);
   const files = await runFiles(meta, old.candidates);
@@ -683,13 +698,11 @@ export async function retryFailed(id) {
   if (isActive(id)) {
     throw new Error('Run is already in progress');
   }
-  if (!isConfigured()) {
-    throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
-  }
   const meta = await getMeta(id);
   if (!meta) {
     throw new Error('Run not found');
   }
+  assertReady(meta);
   if (meta.status === 'review') {
     throw new Error('Approve the rubric to start the evaluation');
   }
@@ -768,9 +781,7 @@ export async function addResumes(id, dir) {
   meta.files = [...known, ...added];
   meta.total = meta.files.length;
   if (meta.status === 'done' || meta.status === 'error') {
-    if (!isConfigured()) {
-      throw new Error('Azure OpenAI is not configured. Open Settings to set it up.');
-    }
+    assertReady(meta);
     const rubric = await getRubric(id);
     meta.status = 'running';
     meta.error = null;

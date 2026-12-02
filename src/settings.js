@@ -21,22 +21,40 @@ export const prices = () => ({
   output: process.env.PRICE_OUTPUT_PER_1M ? num(process.env.PRICE_OUTPUT_PER_1M, 0, 0, 1e6) : null,
 });
 
+export const PROVIDERS = ['azure', 'openai'];
+
 /**
  * @typedef {object} SettingDef
  * @property {string} env
- * @property {'text' | 'secret' | 'int' | 'number'} type
+ * @property {'text' | 'url' | 'secret' | 'int' | 'number' | 'choice'} type
+ * @property {string} [provider] Only used, validated and saved when this provider is selected.
  * @property {boolean} [required]
  * @property {number} [min]
  * @property {number} [max]
+ * @property {string[]} [options]
  * @property {string} [default]
  */
 
 /** @type {Record<string, SettingDef>} */
 export const SETTINGS = {
-  endpoint: { env: 'AZURE_OPENAI_ENDPOINT', type: 'text', required: true },
-  apiKey: { env: 'AZURE_OPENAI_API_KEY', type: 'secret', required: true },
-  deployment: { env: 'AZURE_OPENAI_DEPLOYMENT', type: 'text', required: true },
-  apiVersion: { env: 'AZURE_OPENAI_API_VERSION', type: 'text', default: DEFAULT_API_VERSION },
+  provider: {
+    env: 'LLM_PROVIDER',
+    type: 'choice',
+    options: PROVIDERS,
+    default: 'azure',
+  },
+  endpoint: { env: 'AZURE_OPENAI_ENDPOINT', type: 'url', provider: 'azure', required: true },
+  apiKey: { env: 'AZURE_OPENAI_API_KEY', type: 'secret', provider: 'azure', required: true },
+  deployment: { env: 'AZURE_OPENAI_DEPLOYMENT', type: 'text', provider: 'azure', required: true },
+  apiVersion: {
+    env: 'AZURE_OPENAI_API_VERSION',
+    type: 'text',
+    provider: 'azure',
+    default: DEFAULT_API_VERSION,
+  },
+  baseUrl: { env: 'OPENAI_BASE_URL', type: 'url', provider: 'openai' },
+  openaiApiKey: { env: 'OPENAI_API_KEY', type: 'secret', provider: 'openai' },
+  model: { env: 'OPENAI_MODEL', type: 'text', provider: 'openai', required: true },
   concurrency: { env: 'CONCURRENCY', type: 'int', min: 1, max: 64, default: String(DEFAULT_CONCURRENCY) },
   tieMargin: { env: 'TIE_MARGIN', type: 'number', min: 0, max: 10, default: String(DEFAULT_TIE_MARGIN) },
   presentationWeight: {
@@ -68,9 +86,18 @@ export function readSettings() {
       values[name] = (process.env[def.env] || def.default || '').replace(/.*<[^>]*>.*/, '');
     }
   }
-  const key = process.env.AZURE_OPENAI_API_KEY || '';
-  return { values, hasKey: Boolean(key), keyHint: key.length > 8 ? key.slice(-4) : '', locked };
+  /** @type {Settings['keys']} */
+  const keys = {};
+  for (const [name, def] of Object.entries(SETTINGS)) {
+    if (def.type === 'secret') {
+      const key = process.env[def.env] || '';
+      keys[name] = { hasKey: Boolean(key), keyHint: key.length > 8 ? key.slice(-4) : '' };
+    }
+  }
+  return { values, keys, locked };
 }
+
+/** @typedef {import('./types.js').Settings} Settings */
 
 /**
  * Validates submitted settings and returns them as env values. Errors are thrown as messages for the user.
@@ -81,9 +108,11 @@ export function readSettings() {
 export function validateSettings(input) {
   /** @type {Record<string, string>} */
   const out = {};
+  const provider = String(input.provider ?? process.env.LLM_PROVIDER ?? 'azure').trim() || 'azure';
   for (const [name, def] of Object.entries(SETTINGS)) {
     const raw = input[name];
-    if (raw === undefined || raw === null) {
+    // Another provider's details are kept as they are, so switching back restores them.
+    if (raw === undefined || raw === null || (def.provider && def.provider !== provider)) {
       continue;
     }
     const value = String(raw).trim();
@@ -116,16 +145,21 @@ export function validateSettings(input) {
         );
       }
     }
-    if (name === 'endpoint') {
+    if (def.type === 'choice' && !def.options?.includes(value)) {
+      throw new Error(`${name} must be one of ${def.options?.join(', ')}`);
+    }
+    if (def.type === 'url') {
+      const example = name === 'endpoint' ? 'https://my-resource.openai.azure.com' : 'http://localhost:11434/v1';
       /** @type {URL} */
       let url;
       try {
         url = new URL(value);
       } catch {
-        throw new Error('Endpoint must be a URL, e.g. https://my-resource.openai.azure.com');
+        throw new Error(`${name} must be a URL, e.g. ${example}`);
       }
-      if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
-        throw new Error('Endpoint must use https');
+      // Plain http only for servers on this machine, e.g. Ollama or LM Studio.
+      if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+        throw new Error(`${name} must use https`);
       }
     }
     if (isEnvLocked(def.env)) {

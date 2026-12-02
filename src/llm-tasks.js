@@ -1,4 +1,4 @@
-import { completeJSON } from './azure.js';
+import { completeJSON } from './llm.js';
 import {
   rubricSchema,
   profileSchema,
@@ -210,7 +210,7 @@ export async function ocrPage(png) {
   } catch (/** @type {any} */ err) {
     if (err?.status === 400) {
       throw new Error(
-        `Could not read the scanned resume: ${err.message}. OCR needs a deployment that accepts images (e.g. gpt-4o or gpt-4.1).`,
+        `Could not read the scanned resume: ${err.message}. OCR needs a model that accepts images (e.g. gpt-4o or gpt-4.1).`,
       );
     }
     throw err;

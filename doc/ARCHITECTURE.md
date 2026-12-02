@@ -1,6 +1,6 @@
 # Architecture
 
-ResumeSift is a single-process app, run from source with Node.js or distributed as a compiled Bun executable. It takes a job description and a set of PDF resumes. It turns the job description into a rubric, analyzes each resume with Azure OpenAI, scores and ranks the candidates, and shows the results in a browser UI.
+ResumeSift is a single-process app, run from source with Node.js or distributed as a compiled Bun executable. It takes a job description and a set of PDF resumes. It turns the job description into a rubric, analyzes each resume with the configured model (Azure OpenAI, OpenAI or an OpenAI-compatible server), scores and ranks the candidates, and shows the results in a browser UI.
 
 This document covers how the system is built and how data moves through it. For the scoring rules (criteria values, presentation dimensions, weights), see [METHODOLOGY.md](METHODOLOGY.md).
 
@@ -30,9 +30,9 @@ This document covers how the system is built and how data moves through it. For 
 │ segments,  │ │ 6 LLM tasks      │ │ scoring and    │ │ cache/, uploads/; │
 │ layout     │ │      │           │ │ ranking        │ │ content-hash cache│
 └────────────┘ │ ┌────▼─────────┐ │ └────────────────┘ └───────────────────┘
-               │ │ src/azure.js │ │
-               │ │ client+retry │─┼──► Azure OpenAI (chat completions,
-               │ └──────────────┘ │     json_schema strict output)
+               │ │ src/llm.js   │ │
+               │ │ client+retry │─┼──► Azure OpenAI / OpenAI / compatible
+               │ └──────────────┘ │     (chat completions, JSON schema)
                │ src/schemas.js   │
                └──────────────────┘
 ```
@@ -63,7 +63,7 @@ This document covers how the system is built and how data moves through it. For 
 | `src/png.js`                   | Minimal PNG encoder for page images sent to OCR                                                                                                                       |
 | `src/llm-tasks.js`             | System prompts and inputs for: rubric, profile, evaluation, presentation, tie-break, OCR                                                                              |
 | `src/schemas.js`               | Strict JSON schemas for each LLM output                                                                                                                               |
-| `src/azure.js`                 | Azure OpenAI client, `completeJSON` with retry/backoff, temperature fallback and token usage tracking                                                                 |
+| `src/llm.js`                   | Azure OpenAI / OpenAI-compatible client, `completeJSON` with retry/backoff, temperature fallback and token usage tracking                                             |
 | `src/score.js`                 | `computeScore` (fit + presentation blend, dealbreakers), `tieGroups`, `rankCandidates`                                                                                |
 | `src/store.js`                 | Atomic JSON read/write, run storage, `cached()` helper, `sha()`                                                                                                       |
 | `src/env.js`                   | App/data directory resolution, `.env` creation/loading/updating, compiled-build detection                                                                             |
@@ -143,7 +143,7 @@ PUT /api/uploads/<uuid>/<file> ×N ──► write PDF (≤20 MB, .pdf only)
 
 POST /api/runs {jobPrompt, name,
   uploadId | folder} ───────────────► resolve dir ─────────────► startRun()
-                                                                   check Azure config
+                                                                   check LLM config
                                                                    listPdfs(dir)
                                                                    save meta (status=running)
                                                                    register emitter+progress
@@ -292,20 +292,20 @@ POST /api/runs/:id/files {uploadId?}
 
 ### 4.7 Viewing results
 
-| Endpoint                         | Used by                 | Purpose                                            |
-| -------------------------------- | ----------------------- | -------------------------------------------------- |
-| `GET /api/config`                | index                   | default folder, whether Azure is configured, model |
-| `GET /api/runs`                  | index                   | run list with analyzed count, top 3, live progress |
-| `GET /api/runs/:id`              | run, candidate, compare | meta, rubric, results, reviews, progress           |
-| `PUT /api/runs/:id/reviews/:cid` | candidate               | save a manual decision and notes                   |
-| `PUT /api/runs/:id/reviews`      | run                     | set one decision on several candidates, keep notes |
-| `POST /api/runs/:id/files`       | run                     | add uploaded PDFs or new PDFs from the folder      |
-| `POST /api/runs/:id/estimate`    | run                     | approximate calls, tokens and cost to (re)process  |
-| `DELETE /api/runs/:id`           | index                   | delete a run (409 if in progress)                  |
-| `POST /api/runs/:id/stop`        | run                     | stop a running run (409 if not running)            |
-| `POST /api/runs/:id/resume`      | run                     | resume a stopped, interrupted or failed run        |
-| `GET /api/runs/:id/pdf/:cid`     | candidate               | stream the original PDF inline                     |
-| `GET /api/runs/:id/export.csv`   | run                     | ranking export                                     |
+| Endpoint                         | Used by                 | Purpose                                                |
+| -------------------------------- | ----------------------- | ------------------------------------------------------ |
+| `GET /api/config`                | index                   | default folder, whether the model is configured, model |
+| `GET /api/runs`                  | index                   | run list with analyzed count, top 3, live progress     |
+| `GET /api/runs/:id`              | run, candidate, compare | meta, rubric, results, reviews, progress               |
+| `PUT /api/runs/:id/reviews/:cid` | candidate               | save a manual decision and notes                       |
+| `PUT /api/runs/:id/reviews`      | run                     | set one decision on several candidates, keep notes     |
+| `POST /api/runs/:id/files`       | run                     | add uploaded PDFs or new PDFs from the folder          |
+| `POST /api/runs/:id/estimate`    | run                     | approximate calls, tokens and cost to (re)process      |
+| `DELETE /api/runs/:id`           | index                   | delete a run (409 if in progress)                      |
+| `POST /api/runs/:id/stop`        | run                     | stop a running run (409 if not running)                |
+| `POST /api/runs/:id/resume`      | run                     | resume a stopped, interrupted or failed run            |
+| `GET /api/runs/:id/pdf/:cid`     | candidate               | stream the original PDF inline                         |
+| `GET /api/runs/:id/export.csv`   | run                     | ranking export                                         |
 
 The candidate and compare pages are client-side views of the same `GET /api/runs/:id` payload. The candidate page supports ←/→ navigation in rank order. The compare page shows the candidates selected on the run page (`?ids=a,b,c`).
 
@@ -313,11 +313,14 @@ Manual reviews are stored separately from model evaluations in `reviews.json`, s
 
 ---
 
-## 5. LLM integration (`azure.js`)
+## 5. LLM integration (`llm.js`)
 
-`completeJSON({ system, user, schemaName, schema })` makes one chat completion call with `response_format: json_schema` and `strict: true`. The response is parsed as JSON.
+`LLM_PROVIDER` selects the client: `azure` (default) uses `AzureOpenAI`; `openai` uses the plain `OpenAI` client with an optional base URL, which covers OpenAI and OpenAI-compatible services and local servers (OpenRouter, Groq, Gemini's OpenAI endpoint, Ollama, LM Studio, vLLM, …).
 
-- **Retries:** up to 6 attempts on network errors, 429 and 5xx responses. It uses the `retry-after` header when present, otherwise exponential backoff capped at 30 s with jitter. Other 4xx errors and JSON parse errors fail right away. The SDK's own retries are turned off (`maxRetries: 0`).
+`completeJSON({ system, user, schemaName, schema })` makes one chat completion call with `response_format: json_schema` and `strict: true`. The response is parsed as JSON and checked against the schema (`schemaError`), since not every provider enforces strict outputs.
+
+- **Retries:** up to 6 attempts on network errors, 429 and 5xx responses, and responses that are not valid JSON or don't match the schema. It uses the `retry-after` header when present, otherwise exponential backoff capped at 30 s with jitter. Other 4xx errors fail right away. The SDK's own retries are turned off (`maxRetries: 0`).
+- **JSON mode fallback:** if the server rejects `json_schema` output, the call is retried with `response_format: json_object` and the schema in the system prompt.
 - **Temperature fallback:** if the model rejects the `temperature` parameter (some reasoning models do), the call is retried without it.
 - **Calls per run:** 1 (rubric) + 3 per resume (profile, eval, presentation) + 1 per scanned page (OCR) + 1 per tie-break group, minus any cache hits.
 - **Usage:** each call's reported prompt and completion tokens are added to the current run's `usage` (carried in `llmContext`).
@@ -328,8 +331,11 @@ Manual reviews are stored separately from model evaluations in `reviews.json`, s
 
 | Variable                                                                   | Default                       | Effect                                                                    |
 | -------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------- |
-| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` | (required)                    | Model access. The deployment name is also part of the cache keys.         |
+| `LLM_PROVIDER`                                                             | `azure`                       | `azure` or `openai` (OpenAI or any OpenAI-compatible server)              |
+| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` | (required for `azure`)        | Model access. The deployment name is also part of the cache keys.         |
 | `AZURE_OPENAI_API_VERSION`                                                 | `2024-10-21`                  | API version                                                               |
+| `OPENAI_MODEL`                                                             | (required for `openai`)       | Model name. Also part of the cache keys.                                  |
+| `OPENAI_BASE_URL`, `OPENAI_API_KEY`                                        | OpenAI's API, (unset)         | Server URL; the key is needed unless a base URL is set (local servers)    |
 | `PORT`                                                                     | `3000`                        | Initial HTTP port; tries up to 20 higher ports if occupied                |
 | `DATA_DIR`                                                                 | `data/` next to project / exe | Data folder (runs, cache, uploads, resumes); set before startup           |
 | `ENV_FILE`                                                                 | `.env` next to project / exe  | Location of the `.env` file; set before startup, not inside `.env`        |
@@ -341,16 +347,16 @@ Manual reviews are stored separately from model evaluations in `reviews.json`, s
 
 `src/env.js` loads `.env` from the app directory, creating it from `.env.example` or a built-in template if missing. Existing environment variables take precedence. `npm start` also loads `.env` from the current working directory via Node's `--env-file-if-exists` flag.
 
-The settings page (`/settings`, backed by `GET`/`PUT /api/settings` and `POST /api/settings/test`) edits the same `.env`, keeping comments and order, and applies changes without a restart. The home page redirects to `/settings?setup=1` while Azure OpenAI is not configured. The API key is never sent to the browser. Keys set by real environment variables are shown read-only. Saving is refused while an analysis is running.
+The settings page (`/settings`, backed by `GET`/`PUT /api/settings` and `POST /api/settings/test`) edits the same `.env`, keeping comments and order, and applies changes without a restart. The home page redirects to `/settings?setup=1` while the model is not configured. Each provider keeps its own variables, so switching back restores them. API keys are never sent to the browser. Keys set by real environment variables are shown read-only. Saving is refused while an analysis is running.
 
-`AZURE_OPENAI_DEPLOYMENT`, `TIE_MARGIN` and `PRESENTATION_WEIGHT` are recorded in each run's `meta.json` (`model`, `tieMargin`, `presentationWeight`) when it is created. Resuming or re-scoring a run uses those recorded values, so settings changes only affect new runs. The run's model is passed to LLM calls through `llmContext`. Endpoint, API key, API version and `CONCURRENCY` always use the current settings.
+The provider, model, `TIE_MARGIN` and `PRESENTATION_WEIGHT` are recorded in each run's `meta.json` (`provider`, `model`, `tieMargin`, `presentationWeight`) when it is created; runs without `provider` are Azure runs. A run can't be continued while another provider is selected. Resuming or re-scoring a run uses those recorded values, so settings changes only affect new runs. The run's model is passed to LLM calls through `llmContext`. Endpoints, API keys, API version and `CONCURRENCY` always use the current settings.
 
 ---
 
 ## 7. Known limitations
 
 - **Progress lives in memory only.** If the server restarts during a run, the run is marked `stopped` (interrupted) on the next startup. It does not resume by itself; the user has to click Resume.
-- **Single process.** Concurrency is limited by `CONCURRENCY` and the Azure rate limits. There is no job queue.
+- **Single process.** Concurrency is limited by `CONCURRENCY` and the provider's rate limits. There is no job queue.
 - **No authentication.** Folder mode lets the client point the server at any local path. The tool is meant to run locally.
 - **Uploads are never cleaned up.** Files in `uploads/` and entries in `cache/` stay until they are deleted by hand.
 - **PDF heuristics.** Segmentation depends on the export's page labels. Scanned pages are read with OCR, which needs a deployment that accepts images.

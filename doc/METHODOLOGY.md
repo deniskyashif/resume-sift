@@ -37,7 +37,7 @@ Flags are shown on the candidate page. The PDF viewer opens on the first resume 
 
 ### Scanned resumes (OCR)
 
-A resume or cover-letter page that holds an image but almost no text (under 100 characters) is treated as a scan. The largest image on the page is sent to the configured deployment, which transcribes it, and the transcription replaces the page's text. This needs a deployment that accepts images (e.g. gpt-4o or gpt-4.1).
+A resume or cover-letter page that holds an image but almost no text (under 100 characters) is treated as a scan. The largest image on the page is sent to the configured model, which transcribes it, and the transcription replaces the page's text. This needs a model that accepts images (e.g. gpt-4o or gpt-4.1).
 
 - Only resume and cover-letter pages are read this way, so questionnaire pages are still never sent to the model.
 - Layout signals come from the PDF's text positions, which a scan doesn't have, so presentation is assessed from the transcribed text alone and the candidate page says so.
@@ -171,4 +171,4 @@ Changing `PRESENTATION_WEIGHT` changes only the scoring arithmetic, not the mode
 - Visual quality (spacing, alignment, colour) is judged indirectly from text positions and font sizes, not from rendered images.
 - Bold or italic text and true table structure are not detected reliably from PDF text.
 - Hyperlinked contact details may appear only as their label (e.g. "LinkedIn", "Email").
-- Scanned pages are read with OCR (see section 1), which needs a deployment that accepts images. Scans split across several images per page are read from the largest image only.
+- Scanned pages are read with OCR (see section 1), which needs a model that accepts images. Scans split across several images per page are read from the largest image only.

@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeConnectionError } from '../src/azure.js';
+import { describeConnectionError } from '../src/llm.js';
 
 describe('describeConnectionError', () => {
   test('maps rejected keys', () => {
@@ -14,6 +14,11 @@ describe('describeConnectionError', () => {
   test('maps missing deployments', () => {
     assert.match(describeConnectionError({ status: 404, message: 'x' }).error, /Deployment not found/);
     assert.match(describeConnectionError({ code: 'DeploymentNotFound', message: 'x' }).error, /Deployment not found/);
+  });
+
+  test('uses provider-specific advice', () => {
+    assert.match(describeConnectionError({ status: 404, message: 'x' }, 'openai').error, /Model not found/);
+    assert.match(describeConnectionError({ status: 401, message: 'x' }, 'openai').error, /provider's dashboard/);
   });
 
   test('maps rate limits', () => {

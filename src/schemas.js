@@ -1,4 +1,4 @@
-// JSON schemas for Azure OpenAI structured outputs (strict mode:
+// JSON schemas for structured outputs (strict mode:
 // every property required, additionalProperties false).
 
 const str = { type: 'string' };

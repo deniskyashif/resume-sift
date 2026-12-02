@@ -2,11 +2,11 @@
 
 _Find the top of the pile, and see why they're there._
 
-ResumeSift is a local app that reads a folder of PDF resumes (and cover letters), compares each candidate against the requirements of a position using Azure OpenAI, and ranks them. It does the first read consistently for everyone, so a human reviewer can see who looks strongest and why.
+ResumeSift is a local app that reads a folder of PDF resumes (and cover letters), compares each candidate against the requirements of a position using an AI model you choose (Azure OpenAI, OpenAI, or any OpenAI-compatible service or local server such as Ollama), and ranks them. It does the first read consistently for everyone, so a human reviewer can see who looks strongest and why.
 
 - **Ranks** candidates against weighted must-have and nice-to-have requirements.
 - **Explains** every requirement with strengths, weaknesses and quoted evidence from the documents.
-- **Runs locally**: your data goes only to the Azure OpenAI resource you configure.
+- **Runs locally**: your data goes only to the model provider you configure, or nowhere at all with a local model.
 
 **[⬇ Download for macOS, Windows or Linux](https://github.com/deniskyashif/resume-sift/releases/latest)**, no installation required.
 
@@ -14,7 +14,7 @@ ResumeSift is a local app that reads a folder of PDF resumes (and cover letters)
 
 1. Unzip the [latest release](https://github.com/deniskyashif/resume-sift/releases/latest) anywhere.
 2. Run the executable. The app opens in your browser (default `http://localhost:3000`). Close the terminal window to stop it.
-3. On first launch, enter your Azure OpenAI endpoint, API key and deployment, then click **Test connection** and save.
+3. On first launch, pick a provider and enter its connection details (for Azure: endpoint, API key and deployment; for OpenAI or compatible: an optional base URL, API key and model), then click **Test connection** and save.
 
 The builds are not code-signed, so the first launch needs an extra step on macOS, Windows and Linux. See [Usage](doc/USAGE.md#first-launch-of-unsigned-builds).
 
@@ -48,7 +48,7 @@ npm install
 npm start              # http://localhost:3000
 npm run typecheck      # JSDoc type checking with TypeScript
 npm test               # unit tests
-npm run eval           # measures AI judgement quality; calls Azure, see eval/README.md
+npm run eval           # measures AI judgement quality; calls the model, see eval/README.md
 ```
 
 ## Documentation

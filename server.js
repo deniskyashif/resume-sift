@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { markInterruptedRuns } from './src/pipeline.js';
 import { app } from './src/server/app.js';
-import { isConfigured } from './src/azure.js';
+import { isConfigured, providerName, PROVIDER_LABELS } from './src/llm.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const server = /** @type {import('node:http').Server} */ (createAdaptorServer({ fetch: app.fetch }));
@@ -50,7 +50,9 @@ function listen(port, attemptsLeft = 20) {
     console.log(`ResumeSift running at ${url}`);
     console.log(`Data folder: ${DATA_DIR}`);
     if (!isConfigured()) {
-      console.warn(`Azure OpenAI is not configured yet. Open ${url}/settings or edit ${ENV_FILE}.`);
+      console.warn(
+        `${PROVIDER_LABELS[providerName()]} is not configured yet. Open ${url}/settings or edit ${ENV_FILE}.`,
+      );
     }
     if (IS_COMPILED) {
       openBrowser(url);

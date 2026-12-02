@@ -1,5 +1,5 @@
 // LLM evaluation harness: runs the real pipeline on labelled synthetic resumes and measures
-// judgement quality against the labels and a saved baseline. Calls Azure OpenAI (costs money).
+// judgement quality against the labels and a saved baseline. Calls the configured model (costs money).
 //
 //   npm run eval                       one repeat over all jobs
 //   npm run eval -- --repeats 3        also measures consistency (flip rate)
@@ -13,7 +13,6 @@ import { loadJobs, writePdfs, PRIVACY_MARKER } from './cases.js';
 import { scoreJob, summarize, regressions, validateLabels } from './metrics.js';
 
 const EVAL_DIR = import.meta.dirname;
-const BASELINE = path.join(EVAL_DIR, 'baseline.json');
 const RESULTS_DIR = path.join(EVAL_DIR, 'results');
 
 const { values: args } = parseArgs({
@@ -37,13 +36,21 @@ process.env.ENV_FILE = path.join(dataDir, '.env');
 const { processFile, breakTies } = await import('../src/pipeline.js');
 const { rankCandidates } = await import('../src/score.js');
 const { pdfToText } = await import('../src/pdf.js');
-const { isConfigured, modelName } = await import('../src/azure.js');
+const { isConfigured, modelName, providerName, notConfiguredMessage } = await import('../src/llm.js');
 const { sha, CACHE_DIR } = await import('../src/store.js');
 
 if (!isConfigured()) {
-  console.error('Azure OpenAI is not configured. Fill in .env (see .env.example) before running evals.');
+  console.error(`${notConfiguredMessage()} Fill in .env (see .env.example) before running evals.`);
   process.exit(1);
 }
+
+// Scores differ between models, so each provider and model has its own baseline. Azure keeps the original file.
+const BASELINE = path.join(
+  EVAL_DIR,
+  providerName() === 'azure'
+    ? 'baseline.json'
+    : `baseline-${providerName()}-${modelName().replace(/[^\w.-]+/g, '_')}.json`,
+);
 
 /**
  * @template T
@@ -203,6 +210,7 @@ if (regressed.length) {
 
 const result = {
   createdAt: new Date().toISOString(),
+  provider: providerName(),
   model: modelName(),
   repeats,
   jobs: jobs.map((j) => j.name),

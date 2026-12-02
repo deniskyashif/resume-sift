@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { readSettings, validateSettings, saveSettings } from '../../settings.js';
-import { resetClient, testConnection } from '../../azure.js';
+import { connection, missingFields, resetClient, testConnection } from '../../llm.js';
 import { anyActive } from '../../pipeline.js';
 import { fail, jsonBody, errorMessage } from '../http.js';
 
@@ -27,13 +27,13 @@ export const settings = new Hono()
 
   // Checks connection details without saving them. A blank API key means the saved one.
   .post('/test', async (c) => {
-    const env = { ...process.env, ...validated(await jsonBody(c)) };
-    const { AZURE_OPENAI_ENDPOINT: endpoint, AZURE_OPENAI_API_KEY: apiKey, AZURE_OPENAI_DEPLOYMENT: deployment } = env;
-    if (!endpoint || !apiKey || !deployment) {
-      fail(400, 'Endpoint, API key and deployment are required');
+    const conn = connection({ ...process.env, ...validated(await jsonBody(c)) });
+    const missing = missingFields(conn);
+    if (missing.length) {
+      fail(400, `Missing ${missing.join(', ')}`);
     }
     try {
-      await testConnection({ endpoint, apiKey, deployment, apiVersion: env.AZURE_OPENAI_API_VERSION });
+      await testConnection(conn);
     } catch (/** @type {any} */ err) {
       return c.json({ error: errorMessage(err), detail: String(err?.detail || '') }, 400);
     }

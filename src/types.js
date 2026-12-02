@@ -180,6 +180,7 @@
  * @property {string} jobPrompt
  * @property {string} folder
  * @property {string} model
+ * @property {'azure' | 'openai'} [provider] Missing on runs created before other providers were supported (Azure).
  * @property {number} presentationWeight
  * @property {number} [rerankTop] Legacy: shortlist size of runs created before tie-breaks.
  * @property {number} [tieMargin] Missing on runs created before it was recorded.
@@ -243,8 +244,7 @@
  * Response of GET /api/settings. The API key itself is never sent to the browser.
  * @typedef {object} Settings
  * @property {Record<string, string>} values
- * @property {boolean} hasKey
- * @property {string} keyHint Last characters of the API key, for recognition.
+ * @property {Record<string, { hasKey: boolean, keyHint: string }>} keys Per API key setting: whether it is set and its last characters, for recognition.
  * @property {string[]} locked Settings set by environment variables, which the UI can't change.
  */
 

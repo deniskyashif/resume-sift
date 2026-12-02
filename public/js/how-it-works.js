@@ -96,9 +96,9 @@ function App() {
           dominates; presentation separates candidates of similar fit.
         </p>
         <p>
-          The AI model (your Azure OpenAI deployment) does the reading and judging. Everything that can be computed
-          exactly, such as splitting documents, measuring layout, scoring and ranking, is done in code, so the same
-          judgements always give the same scores.
+          The AI model (the one you configured in Settings) does the reading and judging. Everything that can be
+          computed exactly, such as splitting documents, measuring layout, scoring and ranking, is done in code, so the
+          same judgements always give the same scores.
         </p>
       </section>
 

@@ -17,7 +17,13 @@ const SETUP = qs('setup') === '1';
  * @property {number} [min]
  * @property {number} [max]
  * @property {boolean} [integer]
+ * @property {string} [provider] Only shown when this provider is selected.
  */
+
+const PROVIDERS = [
+  { value: 'azure', label: 'Azure OpenAI' },
+  { value: 'openai', label: 'OpenAI or compatible (OpenRouter, Ollama, LM Studio, …)' },
+];
 
 /** @type {FieldDef[]} */
 const CONNECTION = [
@@ -27,16 +33,43 @@ const CONNECTION = [
     type: 'url',
     placeholder: 'https://my-resource.openai.azure.com',
     hint: 'Found in the Azure portal under your Azure OpenAI resource → Keys and Endpoint.',
+    provider: 'azure',
   },
-  { name: 'apiKey', label: 'API key', type: 'password' },
+  { name: 'apiKey', label: 'API key', type: 'password', provider: 'azure' },
   {
     name: 'deployment',
     label: 'Deployment',
     placeholder: 'gpt-4o',
     hint: 'The name of the model deployment in Azure AI Foundry, not the model name.',
+    provider: 'azure',
   },
-  { name: 'apiVersion', label: 'API version', placeholder: '2024-10-21' },
+  { name: 'apiVersion', label: 'API version', placeholder: '2024-10-21', provider: 'azure' },
+  {
+    name: 'baseUrl',
+    label: 'Base URL',
+    type: 'url',
+    placeholder: 'https://api.openai.com/v1',
+    hint: 'Leave empty for OpenAI. For other servers, e.g. http://localhost:11434/v1 (Ollama), http://localhost:1234/v1 (LM Studio) or https://openrouter.ai/api/v1.',
+    provider: 'openai',
+  },
+  {
+    name: 'openaiApiKey',
+    label: 'API key',
+    type: 'password',
+    hint: 'Required for OpenAI and hosted services. Local servers usually need none.',
+    provider: 'openai',
+  },
+  {
+    name: 'model',
+    label: 'Model',
+    placeholder: 'gpt-4o',
+    hint: 'Pick a model that supports JSON output, and images if you have scanned resumes.',
+    provider: 'openai',
+  },
 ];
+
+/** Settings whose value is an API key, which is never sent back to the browser. */
+const SECRETS = ['apiKey', 'openaiApiKey'];
 
 /** @type {FieldDef[]} */
 const ADVANCED = [
@@ -75,7 +108,7 @@ const ADVANCED = [
     step: 'any',
     min: 0,
     placeholder: 'e.g. 2.50',
-    hint: "Optional, in your billing currency. Used for cost estimates; see your deployment's pricing in Azure.",
+    hint: "Optional, in your billing currency. Used for cost estimates; see your provider's pricing for the model.",
   },
   {
     name: 'priceOutput',
@@ -88,7 +121,7 @@ const ADVANCED = [
 ];
 
 // Settings that change the results of a run, as opposed to connection details or speed.
-const SCORING = ['deployment', 'tieMargin', 'presentationWeight'];
+const SCORING = ['provider', 'deployment', 'model', 'tieMargin', 'presentationWeight'];
 
 /**
  * Returns a message describing why a field value is invalid, or '' when it is fine.
@@ -146,7 +179,7 @@ async function testConnection(body) {
 function App() {
   const [saved, setSaved] = useState(/** @type {Settings | null} */ (null));
   const [values, setValues] = useState(/** @type {Record<string, string>} */ ({}));
-  const [apiKey, setApiKey] = useState('');
+  const [secrets, setSecrets] = useState(/** @type {Record<string, string>} */ ({}));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [detail, setDetail] = useState('');
@@ -158,7 +191,7 @@ function App() {
   const load = (s) => {
     setSaved(s);
     setValues(s.values);
-    setApiKey('');
+    setSecrets({});
   };
   useEffect(() => {
     api('/api/settings').then(load, (err) => setError(errorMessage(err)));
@@ -171,18 +204,18 @@ function App() {
       <main>${error ? html`<div class="error">${error}</div>` : html`<div class="empty">Loading…</div>`}</main>`;
   }
 
-  const body = () => JSON.stringify({ ...values, apiKey });
+  const provider = values.provider || 'azure';
+  const connection = CONNECTION.filter((f) => f.provider === provider);
+  const body = () => JSON.stringify({ ...values, ...secrets });
   /** @param {FieldDef} f */
-  const isRequired = (f) => (f.name === 'apiKey' ? !saved.hasKey : ['endpoint', 'deployment'].includes(f.name));
+  const valueOf = (f) => (SECRETS.includes(f.name) ? secrets[f.name] || '' : values[f.name] || '');
   /** @param {FieldDef} f */
-  const errorFor = (f) =>
-    saved.locked.includes(f.name)
-      ? ''
-      : fieldError(f, f.name === 'apiKey' ? apiKey : values[f.name] || '', isRequired(f) && submitted);
-  const invalid = [...CONNECTION, ...ADVANCED].some(
-    (f) =>
-      fieldError(f, f.name === 'apiKey' ? apiKey : values[f.name] || '', isRequired(f)) &&
-      !saved.locked.includes(f.name),
+  const isRequired = (f) =>
+    f.name === 'apiKey' ? !saved.keys.apiKey?.hasKey : ['endpoint', 'deployment', 'model'].includes(f.name);
+  /** @param {FieldDef} f */
+  const errorFor = (f) => (saved.locked.includes(f.name) ? '' : fieldError(f, valueOf(f), isRequired(f) && submitted));
+  const invalid = [...connection, ...ADVANCED].some(
+    (f) => fieldError(f, valueOf(f), isRequired(f)) && !saved.locked.includes(f.name),
   );
   const scoringChanged = !SETUP && SCORING.some((k) => values[k] !== saved.values[k]);
 
@@ -220,18 +253,19 @@ function App() {
   /** @param {FieldDef} f */
   const field = (f) => {
     const locked = saved.locked.includes(f.name);
-    const isKey = f.name === 'apiKey';
+    const isKey = SECRETS.includes(f.name);
     /** @param {Event} e */
     const onInput = (e) => {
       const v = /** @type {HTMLInputElement} */ (e.currentTarget).value;
       if (isKey) {
-        setApiKey(v);
+        setSecrets({ ...secrets, [f.name]: v });
       } else {
         setValues({ ...values, [f.name]: v });
       }
     };
-    const keyPlaceholder = saved.hasKey
-      ? `Saved${saved.keyHint ? ` (ends in ${saved.keyHint})` : ''}. Leave blank to keep it.`
+    const savedKey = saved.keys[f.name];
+    const keyPlaceholder = savedKey?.hasKey
+      ? `Saved${savedKey.keyHint ? ` (ends in ${savedKey.keyHint})` : ''}. Leave blank to keep it.`
       : '';
     const err = errorFor(f);
     const hintId = `${f.name}-hint`;
@@ -244,7 +278,7 @@ function App() {
       step=${f.step}
       min=${f.min}
       max=${f.max}
-      value=${isKey ? apiKey : values[f.name] || ''}
+      value=${valueOf(f)}
       placeholder=${isKey ? keyPlaceholder : f.placeholder}
       disabled=${locked}
       required=${isRequired(f)}
@@ -289,32 +323,56 @@ function App() {
           SETUP
             ? html`<h1>Welcome to ResumeSift</h1>
                 <p class="muted">
-                  ResumeSift uses your own Azure OpenAI resource to read and score resumes. Enter its connection details
-                  below, test them, and save to get started. They are stored in the <code>.env</code> file next to the
-                  app.
+                  ResumeSift uses an AI model you choose to read and score resumes: Azure OpenAI, OpenAI, or any
+                  OpenAI-compatible service or local server. Enter its connection details below, test them, and save to
+                  get started. They are stored in the <code>.env</code> file next to the app.
                 </p>`
             : html`<h1>Settings</h1>
                 <p class="muted">Stored in the <code>.env</code> file next to the app.</p>`
         }
         <form
           class="settings-form"
-          novalidate"
+          novalidate
           onSubmit=${(/** @type {SubmitEvent} */ e) => {
             e.preventDefault();
             run('save');
           }}
         >
-          <h2>Azure OpenAI connection</h2>
-          ${CONNECTION.map(field)}
-          <details open=${!SETUP}>
+          <h2>Model connection</h2>
+          <div>
+            <label for="provider">Provider</label>
+            <select
+              id="provider"
+              value=${provider}
+              disabled=${saved.locked.includes('provider')}
+              aria-describedby="provider-hint"
+              onChange=${(/** @type {Event} */ e) => {
+                setValues({ ...values, provider: /** @type {HTMLSelectElement} */ (e.currentTarget).value });
+                setMessage('');
+                setError('');
+                setDetail('');
+              }}
+            >
+              ${PROVIDERS.map((p) => html`<option value=${p.value}>${p.label}</option>`)}
+            </select>
+            <div id="provider-hint" class="small muted hint">
+              ${
+                saved.locked.includes('provider')
+                  ? "Set by an environment variable, so it can't be changed here."
+                  : 'Each provider keeps its own details, so you can switch back without re-entering them.'
+              }
+            </div>
+          </div>
+          ${connection.map(field)}
+          <details>
             <summary>Advanced</summary>
             <div class="settings-form">${ADVANCED.map(field)}</div>
           </details>
           ${
             !SETUP &&
             html`<div class=${scoringChanged ? 'notice' : 'small muted'}>
-              Changes apply to new analyses only. Existing analyses keep the deployment, tie margin and presentation
-              weight they were created with.
+              Changes apply to new analyses only. Existing analyses keep the provider, model, tie margin and
+              presentation weight they were created with.
             </div>`
           }
           <div role="status" aria-live="polite">

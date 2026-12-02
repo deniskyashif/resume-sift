@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { isConfigured } from '../azure.js';
+import { connection, isConfigured } from '../llm.js';
 import { errorMessage } from './http.js';
 import { runs, DEFAULT_FOLDER } from './routes/runs.js';
 import { browse } from './routes/browse.js';
@@ -13,7 +13,7 @@ const api = new Hono()
     c.json({
       defaultFolder: DEFAULT_FOLDER,
       configured: isConfigured(),
-      model: process.env.AZURE_OPENAI_DEPLOYMENT || null,
+      model: connection().model || null,
     }),
   )
   .route('/runs', runs)

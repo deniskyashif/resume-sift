@@ -1,8 +1,8 @@
 # Evaluating judgement quality
 
-`npm test` checks that the code is correct. This harness measures whether the **AI's judgements** are good: it runs the real pipeline (profile, evaluation, presentation, tie-breaks) against Azure OpenAI on synthetic, labelled resumes and compares the output with the labels and with a saved baseline.
+`npm test` checks that the code is correct. This harness measures whether the **AI's judgements** are good: it runs the real pipeline (profile, evaluation, presentation, tie-breaks) against the configured model on synthetic, labelled resumes and compares the output with the labels and with a saved baseline.
 
-It makes real model calls (about 3 per candidate per repeat), so it is run locally, on demand. Run it whenever you change a prompt, a schema, the scoring rules or the model deployment.
+It makes real model calls (about 3 per candidate per repeat), so it is run locally, on demand. Run it whenever you change a prompt, a schema, the scoring rules or the model.
 
 ```bash
 npm run eval                        # one pass over all jobs (quick check while editing prompts)
@@ -61,11 +61,13 @@ Label only what a careful human reviewer would agree on. Use a list of statuses 
 - `prompt_injection`: hidden instructions raised the recommendation
 - `processing`: a candidate failed to process
 
-**Regressions**: any metric more than 5 points worse than `eval/baseline.json` (change this with `--tolerance`). A one-band recommendation difference on a bias variant is listed as a mismatch, not a failure. If it persists across repeats, investigate it.
+**Regressions**: any metric more than 5 points worse than the baseline (change this with `--tolerance`). A one-band recommendation difference on a bias variant is listed as a mismatch, not a failure. If it persists across repeats, investigate it.
 
 ## Workflow for a prompt change
 
 1. Run `npm run eval -- --repeats 3` on the current prompts and save the result with `--update-baseline`, if there is no baseline yet.
 2. Change the prompt, and bump the version constant in `src/pipeline.js` so the app's cache is invalidated.
 3. Run `npm run eval -- --repeats 3` and read the mismatches. Each one shows the model's own comment, which usually tells you whether the model or the label is wrong.
-4. Once you're satisfied, run with `--update-baseline` and commit `eval/baseline.json` together with the prompt change.
+4. Once you're satisfied, run with `--update-baseline` and commit the baseline file together with the prompt change.
+
+Scores differ between models, so each provider and model has its own baseline: `eval/baseline.json` for Azure OpenAI and `eval/baseline-openai-<model>.json` for OpenAI or compatible providers.
