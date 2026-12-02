@@ -76,7 +76,7 @@ See the [evaluation methodology](doc/METHODOLOGY.md) for full details.
 4. **Evaluate fit**: each criterion is judged `met` / `partial` / `not_met` with quoted evidence from the resume or cover letter, plus strengths, weaknesses, fit summary, recommendation and interview questions.
 5. **Assess presentation**: the resume is scored 0-10 on conciseness, structure, readability, impact, consistency and ATS-friendliness, with an experience-aware length expectation and concrete issues.
 6. **Score**: computed in code: `score = (1 − PRESENTATION_WEIGHT) × fitScore + PRESENTATION_WEIGHT × presentationScore × 10` (fit is 0–100, presentation is 0–10; default 15% presentation). Triggered dealbreakers disqualify.
-7. **Break ties**: candidates whose scores are within `TIE_MARGIN` points (default 3) of each other are compared side by side by the LLM to order them within their group (marked ★). Candidates rated No or disqualified are never moved.
+7. **Break ties**: candidates whose scores are within `TIE_MARGIN` points (default 3) of each other are compared side by side by the LLM to order them within their group (marked ≈ for "close score"; it is not a quality mark). Candidates rated No or disqualified are never moved.
 
 Scanned resumes are read with OCR by the same deployment, which must accept images (e.g. gpt-4o or gpt-4.1).
 

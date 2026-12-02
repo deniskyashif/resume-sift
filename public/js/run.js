@@ -420,7 +420,7 @@ function CandidateRow({ c, conflict, review, selected, current, onSelect }) {
         html` <span
           title=${c.tieBreak ? `Close score: order set by side-by-side comparison. ${c.tieBreak.rationale}` : 'Refined by side-by-side comparison'}
           class="small"
-          >★</span
+          >≈</span
         >`
       }
     </td>
@@ -505,8 +505,8 @@ function CandidateTable({ data, rows, sort, onSort, selected, onSelect, onSelect
       presentation ·${' '}
       ${
         margin == null
-          ? '★ = order refined by side-by-side comparison of the top qualified candidates not rated No'
-          : `★ = candidates within ${margin} points of each other, ordered by side-by-side comparison`
+          ? '≈ = order refined by side-by-side comparison of the top qualified candidates not rated No'
+          : `≈ = close score (within ${margin} points of another candidate), order set by side-by-side comparison; not a quality mark`
       }${' '}
       · ⚑ = high fit score but rated No
     </div>
@@ -672,13 +672,88 @@ function RubricEditor({ rubric, onChange }) {
     }
     onChange({ ...rubric, [key]: [...rubric[key], item] });
   };
+  const [drag, setDrag] = useState(/** @type {{ key: RubricSection, index: number } | null} */ (null));
+  const [dropAt, setDropAt] = useState(/** @type {{ key: RubricSection, index: number } | null} */ (null));
+  /** @param {RubricSection} key @param {number} index */
+  const move = (key, index) => {
+    if (!drag) {
+      return;
+    }
+    const item = rubric[drag.key][drag.index];
+    const source = rubric[drag.key].filter((_, j) => j !== drag.index);
+    const target = key === drag.key ? source : [...rubric[key]];
+    const at = key === drag.key && drag.index < index ? index - 1 : index;
+    target.splice(at, 0, item);
+    onChange({
+      ...rubric,
+      [drag.key]: source,
+      [key]: target,
+    });
+  };
+  const endDrag = () => {
+    setDrag(null);
+    setDropAt(null);
+  };
+  /** @param {RubricSection} key @param {number} index */
+  const dropProps = (key, index) => ({
+    onDragOver: (/** @type {DragEvent} */ e) => {
+      if (!drag || key === 'dealbreakers') {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      if (dropAt?.key !== key || dropAt.index !== index) {
+        setDropAt({ key, index });
+      }
+    },
+    onDrop: (/** @type {DragEvent} */ e) => {
+      if (!drag || key === 'dealbreakers') {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      move(key, index);
+      endDrag();
+    },
+  });
+  /** @param {RubricSection} key @param {number} i */
+  const rowClass = (key, i) =>
+    [
+      'rubric-item',
+      drag?.key === key && drag.index === i ? 'dragging' : '',
+      dropAt?.key === key && dropAt.index === i ? 'drop-before' : '',
+    ].join(' ');
   /** @param {RubricSection} key @param {string} label @param {boolean} weighted */
   const section = (key, label, weighted) => html`
     <h3 style="margin-top:16px">${label}</h3>
-    <div>
+    <div
+      class=${`rubric-list ${weighted ? 'weighted' : ''} ${dropAt?.key === key && dropAt.index === rubric[key].length ? 'drop-end' : ''}`}
+      ...${dropProps(key, rubric[key].length)}
+    >
       ${rubric[key].map(
         (c, i) =>
-          html`<div class="rubric-item" key=${c.id}>
+          html`<div class=${rowClass(key, i)} key=${c.id} ...${weighted ? dropProps(key, i) : {}}>
+            ${
+              weighted
+                ? html`<span
+                    class="drag-handle"
+                    title="Drag to reorder or move between sections"
+                    draggable="true"
+                    onDragStart=${(/** @type {DragEvent} */ e) => {
+                      const row = /** @type {HTMLElement} */ (e.currentTarget).parentElement;
+                      if (e.dataTransfer && row) {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', c.id);
+                        e.dataTransfer.setDragImage(row, 10, 10);
+                      }
+                      setDrag({ key, index: i });
+                    }}
+                    onDragEnd=${endDrag}
+                  >
+                    ⋮⋮
+                  </span>`
+                : null
+            }
             <input
               type="text"
               value=${c.description}

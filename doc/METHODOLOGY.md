@@ -69,6 +69,8 @@ The evaluator also receives the original hiring guidelines (the job prompt), not
 
 The model's uncapped value is kept as `llm_recommendation`, and the candidate page explains any cap.
 
+The recommendation and the score measure different things. The score is a weighted average over all criteria, while the recommendation hinges on the critical must-haves. A high-scoring candidate can therefore be `maybe` (two critical must-haves partial) or `no` (one not met).
+
 A candidate rated `no` with a fit score of 60 or more is flagged ⚑ in the ranking, with the reason: usually a critical must-have that is not met, otherwise the model's own overall judgement. The ranking can be filtered to these cases so a reviewer can check them.
 
 ---
@@ -143,7 +145,7 @@ score = (1 − w) × fitScore + w × presentationScore × 10        w = PRESENTA
    - Each group's result is cached, so re-ranking the same candidates gives the same order.
    - If a group's comparison fails, that group keeps its score order.
 
-Tie-broken candidates are marked ★. The candidate page explains every position: the score breakdown, the rank by score alone, the tie-break result and reason, any dealbreaker, and any recommendation cap.
+Tie-broken candidates are marked ≈ ("close score"). The mark only means their order was set by a side-by-side comparison. It is not a quality signal and can appear at any score level; low scores tend to cluster, so they form tie groups more often. The candidate page explains every position: the score breakdown, the rank by score alone, the tie-break result and reason, any dealbreaker, and any recommendation cap.
 
 The UI and the CSV export show `score`, `fitScore` and `presentationScore` separately, so reviewers can always see both factors.
 

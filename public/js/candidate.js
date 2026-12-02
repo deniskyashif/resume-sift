@@ -130,7 +130,7 @@ function Summary({ c, cur }) {
         <b>Nice-to-have requirements:</b>
         ${c.niceTotal ? `${c.niceMet} of ${c.niceTotal} met` : 'none defined for this role'}
       </div>
-      ${c.rerankRationale && !c.tieBreak && html`<div>★ ${c.rerankRationale}</div>`}
+      ${c.rerankRationale && !c.tieBreak && html`<div>≈ ${c.rerankRationale}</div>`}
     </div>
     ${c.segmentation && SEGMENTATION_NOTE[c.segmentation] && html`<div class="small" style="margin-top:8px;color:var(--amber)">⚠️ ${SEGMENTATION_NOTE[c.segmentation]}</div>`}
     ${

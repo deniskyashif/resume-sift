@@ -649,9 +649,34 @@ ul.bullets li {
 
 .rubric-item {
   display: grid;
-  grid-template-columns: 1fr 90px 36px;
+  grid-template-columns: 1fr 130px 36px;
   gap: 8px;
   margin-bottom: 8px;
+  border-top: 2px solid transparent;
+}
+.rubric-list.weighted {
+  min-height: 12px;
+  border-bottom: 2px solid transparent;
+}
+.rubric-list.weighted .rubric-item {
+  grid-template-columns: 20px 1fr 130px 36px;
+}
+.rubric-list.drop-end {
+  border-bottom-color: var(--primary);
+}
+.rubric-item.drop-before {
+  border-top-color: var(--primary);
+}
+.rubric-item.dragging {
+  opacity: 0.4;
+}
+.drag-handle {
+  align-self: center;
+  cursor: grab;
+  color: var(--muted);
+  user-select: none;
+  text-align: center;
+  letter-spacing: -3px;
 }
 .error {
   background: var(--red-soft);

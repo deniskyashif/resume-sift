@@ -68,7 +68,7 @@ const STEPS = [
   {
     step: 'Break near-ties',
     kind: 'ai',
-    what: 'Candidates within the tie margin are compared side by side by the model and reordered only within their group.',
+    what: 'Candidates within the tie margin are compared side by side by the model and reordered only within their group. They are marked ≈ in the ranking.',
   },
 ];
 
@@ -146,6 +146,26 @@ presentationScore = 0.25·conciseness + 0.20·structure + 0.20·readability
           <li><b>Strong yes</b> requires every must-have met</li>
         </ul>
         <p class="small muted">The candidate page shows the model's original recommendation and explains any cap.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Score, verdict and symbols</h2>
+        <p>The score and the AI verdict answer different questions, so they don't always line up:</p>
+        <ul>
+          <li><b>Score</b> is a weighted average: how much of the rubric the candidate covers overall.</li>
+          <li>
+            <b>AI verdict</b> asks whether the key requirements are met. A high score can still be <b>Maybe</b> when two
+            critical must-haves are only partial, or <b>No</b> when one is not met.
+          </li>
+        </ul>
+        <p>Symbols in the ranking:</p>
+        <ul>
+          <li>
+            <b>≈</b> close score: the candidate was within the tie margin of others, so their order was set by a
+            side-by-side comparison. It says nothing about how strong the candidate is and can appear at any score.
+          </li>
+          <li><b>⚑</b> high fit score (60 or more) but rated No: worth double-checking.</li>
+        </ul>
       </section>
 
       <section class="panel">
