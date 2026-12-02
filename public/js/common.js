@@ -79,6 +79,68 @@ export const runUrl = (/** @type {string} */ runId) => `/run?id=${runId}`;
 export const candidateUrl = (/** @type {string} */ runId, /** @type {string} */ cid) =>
   `/candidate?run=${runId}&c=${cid}`;
 
+// ---------- Dialogs ----------
+
+/**
+ * @param {string} message
+ * @param {{ title: string, confirmLabel: string, cancelLabel?: string, danger?: boolean }} opts
+ * @returns {Promise<boolean>}
+ */
+function openDialog(message, { title, confirmLabel, cancelLabel, danger }) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'modal';
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    const body = document.createElement('p');
+    body.textContent = message;
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    if (cancelLabel) {
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = cancelLabel;
+      cancel.addEventListener('click', () => dialog.close('cancel'));
+      actions.append(cancel);
+    }
+    const ok = document.createElement('button');
+    ok.type = 'button';
+    ok.className = danger ? 'primary danger-fill' : 'primary';
+    ok.textContent = confirmLabel;
+    ok.addEventListener('click', () => dialog.close('ok'));
+    actions.append(ok);
+    dialog.append(heading, body, actions);
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) {
+        dialog.close('cancel');
+      }
+    });
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'ok');
+      dialog.remove();
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    ok.focus();
+  });
+}
+
+/**
+ * Styled replacement for `alert()`.
+ * @param {string} message
+ * @param {string} [title]
+ */
+export const showAlert = (message, title = 'Something went wrong') =>
+  openDialog(message, { title, confirmLabel: 'OK' }).then(() => {});
+
+/**
+ * Styled replacement for `confirm()`; resolves true when confirmed.
+ * @param {string} message
+ * @param {{ title?: string, confirmLabel?: string, danger?: boolean }} [opts]
+ */
+export const showConfirm = (message, { title = 'Are you sure?', confirmLabel = 'Confirm', danger = false } = {}) =>
+  openDialog(message, { title, confirmLabel, cancelLabel: 'Cancel', danger });
+
 // ---------- Components ----------
 
 /** @param {{ crumbs?: { label: string, href?: string }[] }} props */

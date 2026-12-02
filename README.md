@@ -20,9 +20,9 @@ ResumeSift is a local app that reads a folder of PDF resumes (and cover letters)
 
 Settings are saved to the `.env` file next to the executable, which you can also edit by hand. Values set as environment variables take precedence and can't be changed from the settings page. Changing the deployment, tie margin or presentation weight only affects new analyses: each analysis keeps the settings it was created with.
 
-Everything is stored next to the executable: `.env`, `runs/` (results), `cache/` (LLM outputs), `uploads/`, and `resumes/` (default resume folder). To move or back up the app, copy the whole folder.
+Settings live in `.env` next to the executable. All other data is in a single `data/` folder next to it: `runs/` (results), `cache/` (LLM outputs), `uploads/`, and `resumes/` (default resume folder). To move or back up your data, copy `data/` and `.env`.
 
-**Updating:** the release zip includes a blank `.env`, so don't unzip a new version over your existing folder: that would overwrite your settings. Instead, replace only the executable, or unzip into a new folder and copy over your `.env`, `runs/`, `cache/` and `resumes/`.
+**Updating:** the release zip includes a blank `.env`, so don't unzip a new version over your existing folder: that would overwrite your settings. Instead, replace only the executable, or unzip into a new folder and copy over your `.env` and `data/`.
 
 The builds are not code-signed, so the first launch needs one extra step:
 

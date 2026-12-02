@@ -3,10 +3,9 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import path from 'node:path';
-import { IS_COMPILED } from '../../env.js';
-import { ROOT } from '../../store.js';
+import { APP_DIR, IS_COMPILED } from '../../env.js';
 
-const PUBLIC_DIR = path.join(ROOT, 'public');
+const PUBLIC_DIR = path.join(APP_DIR, 'public');
 // Compiled builds serve the UI from files embedded at build time (see scripts/build.js).
 /** @type {Record<string, string> | null} */
 // @ts-ignore assets.gen.js only exists in compiled builds

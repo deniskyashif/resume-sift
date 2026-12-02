@@ -1,10 +1,7 @@
 node_modules/
 dist/
 release/
-cache/
-runs/
-resumes/
-uploads/
+data/
 public/vendor/
 eval/results/
 src/assets.gen.js

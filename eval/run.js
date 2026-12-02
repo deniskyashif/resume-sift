@@ -33,6 +33,7 @@ const concurrency = Math.max(1, Number(args.concurrency) || 6);
 const dataDir = await mkdtemp(path.join(tmpdir(), 'resumesift-eval-'));
 await writeFile(path.join(dataDir, '.env'), '');
 process.env.DATA_DIR = dataDir;
+process.env.ENV_FILE = path.join(dataDir, '.env');
 const { processFile, breakTies } = await import('../src/pipeline.js');
 const { rankCandidates } = await import('../src/score.js');
 const { pdfToText } = await import('../src/pdf.js');

@@ -6,13 +6,8 @@ node_modules/
 .env.*
 !.env.example
 
-# Generated data
-runs/
-cache/
-uploads/
-
-# Candidate resumes (personal data)
-resumes/
+# Generated data and candidate resumes (personal data)
+data/
 
 # Logs
 *.log

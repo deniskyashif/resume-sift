@@ -17,6 +17,8 @@ import {
   uploadFiles,
   usageLine,
   REVIEW_LABEL,
+  showAlert,
+  showConfirm,
 } from './common.js';
 import { useKeys, useRowCursor, focusInput, pageScroll } from './keys.js';
 
@@ -879,13 +881,18 @@ function RunPage({ data, live, load, watch }) {
       }
     } catch (err) {
       setPending(null);
-      alert(errorMessage(err));
+      showAlert(errorMessage(err));
       await load();
     }
   }
 
   async function onCancel() {
-    if (!confirm('Cancel this run? It cannot be resumed afterwards. Finished results are kept.')) {
+    const ok = await showConfirm('It cannot be resumed afterwards. Finished results are kept.', {
+      title: 'Cancel this run?',
+      confirmLabel: 'Cancel run',
+      danger: true,
+    });
+    if (!ok) {
       return;
     }
     setPending('cancelling');
@@ -897,7 +904,7 @@ function RunPage({ data, live, load, watch }) {
       }
     } catch (err) {
       setPending(null);
-      alert(errorMessage(err));
+      showAlert(errorMessage(err));
       await load();
     }
   }
@@ -923,7 +930,7 @@ function RunPage({ data, live, load, watch }) {
   const canCompare = selected.size >= 2 && selected.size <= MAX_COMPARE;
   function compare() {
     if (selected.size > MAX_COMPARE) {
-      alert(`You can compare up to ${MAX_COMPARE} candidates.`);
+      showAlert(`You can compare up to ${MAX_COMPARE} candidates.`, 'Too many candidates');
     } else if (canCompare) {
       location.href = `/compare?run=${id}&ids=${[...selected].join(',')}`;
     }
@@ -943,7 +950,7 @@ function RunPage({ data, live, load, watch }) {
       await api(`/api/runs/${id}/reviews`, { method: 'PUT', body: JSON.stringify({ ids, decision }) });
       await load();
     } catch (err) {
-      alert(errorMessage(err));
+      showAlert(errorMessage(err));
     } finally {
       setBulkBusy(false);
     }
@@ -993,10 +1000,14 @@ function RunPage({ data, live, load, watch }) {
       dealbreakers: editing.dealbreakers.filter((c) => c.description.trim()),
     };
     if (!rubric.must_have.length) {
-      return alert('Add at least one must-have criterion.');
+      return showAlert('Add at least one must-have criterion.', 'Rubric incomplete');
     }
     if (reviewing) {
-      if (!confirm(`Approve this rubric and start evaluating ${meta.total} resumes?`)) {
+      const ok = await showConfirm(`Start evaluating ${meta.total} resumes with this rubric?`, {
+        title: 'Approve rubric?',
+        confirmLabel: 'Approve & start',
+      });
+      if (!ok) {
         return;
       }
       setApproving(true);
@@ -1007,7 +1018,7 @@ function RunPage({ data, live, load, watch }) {
         await load();
         watch();
       } catch (err) {
-        alert(errorMessage(err));
+        showAlert(errorMessage(err));
       } finally {
         setApproving(false);
       }
@@ -1021,7 +1032,7 @@ function RunPage({ data, live, load, watch }) {
     const msg = paused
       ? 'Save the updated rubric? The run stays paused; Restart will re-evaluate every candidate from the beginning (profiles are reused).'
       : `Re-score all candidates with the updated rubric? This re-runs the evaluation step (profiles are reused).${est ? `\n\n${estimateLine(est)}` : ''}`;
-    if (!confirm(msg)) {
+    if (!(await showConfirm(msg, { title: 'Save rubric?', confirmLabel: paused ? 'Save' : 'Re-score' }))) {
       return;
     }
     try {
@@ -1032,7 +1043,7 @@ function RunPage({ data, live, load, watch }) {
         watch();
       }
     } catch (err) {
-      alert(errorMessage(err));
+      showAlert(errorMessage(err));
     }
   }
 

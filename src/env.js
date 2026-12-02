@@ -15,10 +15,11 @@ console.warn = (...args) => {
   warn(...args);
 };
 
-export const DATA_DIR = path.resolve(
-  process.env.DATA_DIR || (IS_COMPILED ? path.dirname(process.execPath) : SOURCE_ROOT),
-);
-export const ENV_FILE = path.join(DATA_DIR, '.env');
+// Where the app itself lives: the project root, or the folder holding the compiled executable.
+export const APP_DIR = IS_COMPILED ? path.dirname(process.execPath) : SOURCE_ROOT;
+// All generated and user data (runs, cache, uploads, resumes) lives in this one folder.
+export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(APP_DIR, 'data'));
+export const ENV_FILE = path.resolve(process.env.ENV_FILE || path.join(APP_DIR, '.env'));
 
 const ENV_TEMPLATE = `AZURE_OPENAI_ENDPOINT=https://<your-resource>.openai.azure.com
 AZURE_OPENAI_API_KEY=
@@ -64,7 +65,7 @@ export function parseEnv(text) {
 }
 
 if (!existsSync(ENV_FILE)) {
-  const example = path.join(DATA_DIR, '.env.example');
+  const example = path.join(APP_DIR, '.env.example');
   try {
     if (existsSync(example)) {
       copyFileSync(example, ENV_FILE);

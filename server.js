@@ -1,8 +1,7 @@
-import { IS_COMPILED } from './src/env.js';
+import { IS_COMPILED, DATA_DIR, ENV_FILE } from './src/env.js';
 import { createAdaptorServer } from '@hono/node-server';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { ROOT } from './src/store.js';
 import { markInterruptedRuns } from './src/pipeline.js';
 import { app } from './src/server/app.js';
 import { isConfigured } from './src/azure.js';
@@ -49,9 +48,9 @@ function listen(port, attemptsLeft = 20) {
     server.off('error', onError);
     const url = `http://localhost:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
     console.log(`ResumeSift running at ${url}`);
-    console.log(`Data folder: ${ROOT}`);
+    console.log(`Data folder: ${DATA_DIR}`);
     if (!isConfigured()) {
-      console.warn(`Azure OpenAI is not configured yet. Open ${url}/settings or edit ${path.join(ROOT, '.env')}.`);
+      console.warn(`Azure OpenAI is not configured yet. Open ${url}/settings or edit ${ENV_FILE}.`);
     }
     if (IS_COMPILED) {
       openBrowser(url);

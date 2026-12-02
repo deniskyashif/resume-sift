@@ -6,7 +6,7 @@ export default [
       'release/',
       'cache/',
       'runs/',
-      'resumes/',
+      'data/',
       'public/vendor/',
       'eval/results/',
       'src/assets.gen.js',

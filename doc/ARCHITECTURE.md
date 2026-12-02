@@ -66,7 +66,7 @@ This document covers how the system is built and how data moves through it. For 
 | `src/azure.js`                 | Azure OpenAI client, `completeJSON` with retry/backoff, temperature fallback and token usage tracking                                                                 |
 | `src/score.js`                 | `computeScore` (fit + presentation blend, dealbreakers), `tieGroups`, `rankCandidates`                                                                                |
 | `src/store.js`                 | Atomic JSON read/write, run storage, `cached()` helper, `sha()`                                                                                                       |
-| `src/env.js`                   | Data directory resolution, `.env` creation/loading/updating, compiled-build detection                                                                                 |
+| `src/env.js`                   | App/data directory resolution, `.env` creation/loading/updating, compiled-build detection                                                                             |
 | `src/settings.js`              | Settings read live from the environment, validation and saving for the settings page                                                                                  |
 | `scripts/build.js`             | Embed UI assets and compile portable executables with Bun                                                                                                             |
 | `public/`                      | Preact UI: one entry module per page (`js/index.js`, `run.js`, `candidate.js`, `compare.js`), shared components in `js/common.js`, keyboard shortcuts in `js/keys.js` |
@@ -76,7 +76,9 @@ This document covers how the system is built and how data moves through it. For 
 
 ## 3. Data model and storage
 
-Data is stored under the project root when running from source, or next to the executable in compiled builds. Set the `DATA_DIR` environment variable before starting the app to override this location.
+All data lives in one `data/` folder, under the project root when running from source or next to the executable in compiled builds. Set the `DATA_DIR` environment variable before starting the app to override its location. `.env` is kept outside it, next to the app (override with `ENV_FILE`).
+
+Inside `data/` (`resumes/` is the default resume folder):
 
 ```
 runs/<runId>/
@@ -150,7 +152,7 @@ POST /api/runs {jobPrompt, name,
 redirect → /run?id=<runId>
 ```
 
-In folder mode, the browser sends a server-side path (default `./resumes`). The server reads that folder directly.
+In folder mode, the browser sends a server-side path (default `data/resumes`). The server reads that folder directly.
 
 ### 4.2 Pipeline (`launch` → `execute`)
 
@@ -324,19 +326,20 @@ Manual reviews are stored separately from model evaluations in `reviews.json`, s
 
 ## 6. Configuration
 
-| Variable                                                                   | Default                             | Effect                                                                    |
-| -------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- |
-| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` | (required)                          | Model access. The deployment name is also part of the cache keys.         |
-| `AZURE_OPENAI_API_VERSION`                                                 | `2024-10-21`                        | API version                                                               |
-| `PORT`                                                                     | `3000`                              | Initial HTTP port; tries up to 20 higher ports if occupied                |
-| `DATA_DIR`                                                                 | Project root / executable directory | Data and `.env` location; set before startup, not inside `.env`           |
-| `NO_BROWSER`                                                               | (unset)                             | Any non-empty value disables automatic browser opening in compiled builds |
-| `CONCURRENCY`                                                              | `8`                                 | Resumes processed in parallel                                             |
-| `TIE_MARGIN`                                                               | `3`                                 | Score difference (points) within which candidates are tie-broken          |
-| `PRICE_INPUT_PER_1M`, `PRICE_OUTPUT_PER_1M`                                | (unset)                             | Prices per 1M tokens, for cost estimates and usage cost                   |
-| `PRESENTATION_WEIGHT`                                                      | `0.15`                              | Share of the final score that comes from presentation                     |
+| Variable                                                                   | Default                       | Effect                                                                    |
+| -------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------- |
+| `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT` | (required)                    | Model access. The deployment name is also part of the cache keys.         |
+| `AZURE_OPENAI_API_VERSION`                                                 | `2024-10-21`                  | API version                                                               |
+| `PORT`                                                                     | `3000`                        | Initial HTTP port; tries up to 20 higher ports if occupied                |
+| `DATA_DIR`                                                                 | `data/` next to project / exe | Data folder (runs, cache, uploads, resumes); set before startup           |
+| `ENV_FILE`                                                                 | `.env` next to project / exe  | Location of the `.env` file; set before startup, not inside `.env`        |
+| `NO_BROWSER`                                                               | (unset)                       | Any non-empty value disables automatic browser opening in compiled builds |
+| `CONCURRENCY`                                                              | `8`                           | Resumes processed in parallel                                             |
+| `TIE_MARGIN`                                                               | `3`                           | Score difference (points) within which candidates are tie-broken          |
+| `PRICE_INPUT_PER_1M`, `PRICE_OUTPUT_PER_1M`                                | (unset)                       | Prices per 1M tokens, for cost estimates and usage cost                   |
+| `PRESENTATION_WEIGHT`                                                      | `0.15`                        | Share of the final score that comes from presentation                     |
 
-`src/env.js` loads `.env` from the data directory, creating it from `.env.example` or a built-in template if missing. Existing environment variables take precedence. `npm start` also loads `.env` from the current working directory via Node's `--env-file-if-exists` flag.
+`src/env.js` loads `.env` from the app directory, creating it from `.env.example` or a built-in template if missing. Existing environment variables take precedence. `npm start` also loads `.env` from the current working directory via Node's `--env-file-if-exists` flag.
 
 The settings page (`/settings`, backed by `GET`/`PUT /api/settings` and `POST /api/settings/test`) edits the same `.env`, keeping comments and order, and applies changes without a restart. The home page redirects to `/settings?setup=1` while Azure OpenAI is not configured. The API key is never sent to the browser. Keys set by real environment variables are shown read-only. Saving is refused while an analysis is running.
 

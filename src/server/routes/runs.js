@@ -2,17 +2,8 @@ import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import {
-  ROOT,
-  UPLOADS_DIR,
-  listRuns,
-  getMeta,
-  getRubric,
-  getResults,
-  getReviews,
-  saveReviews,
-  runDir,
-} from '../../store.js';
+import { DATA_DIR } from '../../env.js';
+import { UPLOADS_DIR, listRuns, getMeta, getRubric, getResults, getReviews, saveReviews, runDir } from '../../store.js';
 import {
   startRun,
   rescoreRun,
@@ -32,7 +23,7 @@ import { toCsv } from '../csv.js';
 
 /** @typedef {import('../../types.js').ReviewDecision} ReviewDecision */
 
-export const DEFAULT_FOLDER = path.join(ROOT, 'resumes');
+export const DEFAULT_FOLDER = path.join(DATA_DIR, 'resumes');
 /** @type {ReviewDecision[]} */
 const DECISIONS = ['yes', 'no', 'maybe'];
 const MAX_NOTES = 5000;
@@ -97,7 +88,7 @@ export const runs = new Hono()
     }
     const dir = uploadId
       ? path.join(UPLOADS_DIR, safeId(uploadId, 'upload id'))
-      : path.resolve(ROOT, folder || DEFAULT_FOLDER);
+      : path.resolve(DATA_DIR, folder || DEFAULT_FOLDER);
     const meta = await orFail(() => startRun({ jobPrompt: jobPrompt.trim(), folder: dir, name }), 400);
     return c.json(meta, 201);
   })

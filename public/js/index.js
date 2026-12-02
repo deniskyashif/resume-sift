@@ -1,5 +1,16 @@
 import { html, render, useEffect, useRef, useState } from './lib/html.js';
-import { api, errorMessage, fmtDate, Header, scoreColor, runUrl, Dropzone, uploadFiles } from './common.js';
+import {
+  api,
+  errorMessage,
+  fmtDate,
+  Header,
+  scoreColor,
+  runUrl,
+  Dropzone,
+  uploadFiles,
+  showAlert,
+  showConfirm,
+} from './common.js';
 import { useKeys, useRowCursor, focusInput } from './keys.js';
 
 /** @typedef {import('../../src/types.js').AppConfig} AppConfig */
@@ -223,14 +234,20 @@ function App() {
 
   /** @param {string} id */
   async function deleteRun(id) {
-    if (!confirm('Delete this analysis?')) {
+    if (
+      !(await showConfirm('This cannot be undone.', {
+        title: 'Delete this analysis?',
+        confirmLabel: 'Delete',
+        danger: true,
+      }))
+    ) {
       return;
     }
     try {
       await api(`/api/runs/${id}`, { method: 'DELETE' });
       loadRuns();
     } catch (err) {
-      alert(errorMessage(err));
+      showAlert(errorMessage(err));
     }
   }
 

@@ -3,10 +3,9 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { DATA_DIR } from './env.js';
 
-export const ROOT = DATA_DIR;
-export const RUNS_DIR = path.join(ROOT, 'runs');
-export const CACHE_DIR = path.join(ROOT, 'cache');
-export const UPLOADS_DIR = path.join(ROOT, 'uploads');
+export const RUNS_DIR = path.join(DATA_DIR, 'runs');
+export const CACHE_DIR = path.join(DATA_DIR, 'cache');
+export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
 /** @typedef {import('./types.js').RunMeta} RunMeta */
 /** @typedef {import('./types.js').Rubric} Rubric */

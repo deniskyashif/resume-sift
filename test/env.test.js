@@ -14,6 +14,7 @@ before(async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'resumesift-test-'));
   await writeFile(path.join(dir, '.env'), '');
   process.env.DATA_DIR = dir;
+  process.env.ENV_FILE = path.join(dir, '.env');
   // Variables inherited from the shell (e.g. loaded from .env by Bun) would lock settings.
   for (const key of Object.keys(process.env)) {
     if (/^(AZURE_OPENAI_|CONCURRENCY$|TIE_MARGIN$|PRESENTATION_WEIGHT$|PRICE_)/.test(key)) {

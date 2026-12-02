@@ -85,6 +85,9 @@ function onKeyDown(ev) {
     pending = '';
     return;
   }
+  if (document.querySelector('dialog.modal[open]')) {
+    return;
+  }
   if (isTyping(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey || ev.key === 'Shift') {
     return;
   }
