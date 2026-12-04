@@ -14,6 +14,8 @@ https://github.com/user-attachments/assets/fadd0a0b-ba9b-4b2c-8a1e-86b457465eaa
 
 ## Quick start
 
+**Prerequisite:** you need your own AI model connection: an API key for Azure OpenAI, OpenAI or any OpenAI-compatible service, or a local server such as Ollama. ResumeSift doesn't include or provide a model.
+
 1. Unzip the [latest release](https://github.com/deniskyashif/resume-sift/releases/latest) anywhere.
 2. Run the executable. The app opens in your browser (default `http://localhost:3000`). Close the terminal window to stop it.
 3. On first launch, pick a provider and enter its connection details (for Azure: endpoint, API key and deployment; for OpenAI or compatible: an optional base URL, API key and model), then click **Test connection** and save.
