@@ -8,7 +8,7 @@ ResumeSift is a local app that reads a folder of PDF resumes (and cover letters)
 - **Explains** every requirement with strengths, weaknesses and quoted evidence from the documents.
 - **Runs locally**: your data goes only to the model provider you configure, or nowhere at all with a local model.
 
-https://github.com/user-attachments/assets/fadd0a0b-ba9b-4b2c-8a1e-86b457465eaa
+https://github.com/user-attachments/assets/a62b8f71-8b7b-4b47-aa18-0e722ad80b91
 
 **[⬇ Download for macOS, Windows or Linux](https://github.com/deniskyashif/resume-sift/releases/latest)**, no installation required.
 
